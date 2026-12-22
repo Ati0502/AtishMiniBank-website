@@ -1,20 +1,19 @@
 {
   "name": "bank-app",
   "version": "1.0.0",
-  "main": "index.js",
+  "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test tests/banking.test.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "",
+  "description": "MiniBank web application with Node.js, Express, and PostgreSQL",
   "dependencies": {
     "express": "^5.2.1",
     "pg": "^8.11.3",
     "bcryptjs": "^2.4.3",
-    "uuid": "^9.0.0",
     "dotenv": "^16.0.0"
   }
 }

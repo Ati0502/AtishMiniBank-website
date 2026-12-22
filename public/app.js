@@ -2,6 +2,38 @@
 const qs = s => document.querySelector(s);
 const qsa = s => document.querySelectorAll(s);
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function generateIdempotencyKey() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+    return window.crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+const activeFormKeys = new Map();
+function getFormIdempotencyKey(formId) {
+  if (!activeFormKeys.has(formId)) {
+    activeFormKeys.set(formId, generateIdempotencyKey());
+  }
+  return activeFormKeys.get(formId);
+}
+function clearFormIdempotencyKey(formId) {
+  activeFormKeys.delete(formId);
+}
+
+function setFormBusy(form, busy) {
+  const btn = form?.querySelector('button[type="submit"]');
+  if (btn) btn.disabled = busy;
+}
+
 // Global Application State
 // Theme control system
 function initTheme() {
@@ -33,7 +65,7 @@ function showToast(message, type = 'success') {
 
   toast.innerHTML = `
     <i data-lucide="${icon}" style="width: 18px; height: 18px;"></i>
-    <span>${message}</span>
+    <span>${escapeHtml(message)}</span>
   `;
 
   container.appendChild(toast);
@@ -147,8 +179,8 @@ let financialChartInstance = null;
 let spendingIncomeTrendChartInstance = null;
 
 // Helper: Post JSON to server with Auth Token
-async function request(url, method = 'GET', data = null) {
-  const headers = { 'content-type': 'application/json' };
+async function request(url, method = 'GET', data = null, extraHeaders = {}) {
+  const headers = { 'content-type': 'application/json', ...extraHeaders };
   const savedToken = localStorage.getItem('atishToken');
   if (savedToken) headers['authorization'] = `Bearer ${savedToken}`;
   
@@ -329,9 +361,17 @@ function setAuthState(adminMode) {
 }
 
 function clearAuthState() {
+  const activeToken = token || localStorage.getItem('atishToken');
+  if (activeToken) {
+    fetch('/logout', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${activeToken}` }
+    }).catch(() => {});
+  }
   token = null;
   currentUser = null;
   isAdmin = false;
+  clearTimeout(inactivityTimer);
   localStorage.removeItem('atishToken');
   localStorage.removeItem('atishRole');
   
@@ -391,7 +431,7 @@ async function loadProfileData() {
           <div class="sb-user-row">
             <div class="sb-user-avatar"><i data-lucide="user"></i></div>
             <div class="sb-user-meta">
-              <span class="sb-user-name">${currentUser.name}</span>
+              <span class="sb-user-name">${escapeHtml(currentUser.name)}</span>
               <span class="sb-user-role">Standard User</span>
             </div>
           </div>
@@ -531,9 +571,9 @@ function createMockToast(title, body, otp = null) {
   toast.innerHTML = `
     <div class="mock-toast-icon"><i data-lucide="smartphone"></i></div>
     <div class="mock-toast-content">
-      <span class="mock-toast-title">${title}</span>
-      <span class="mock-toast-body">${body}</span>
-      ${otp ? `<strong class="mock-toast-otp">${otp}</strong>` : ''}
+      <span class="mock-toast-title">${escapeHtml(title)}</span>
+      <span class="mock-toast-body">${escapeHtml(body)}</span>
+      ${otp ? `<strong class="mock-toast-otp">${escapeHtml(otp)}</strong>` : ''}
     </div>
   `;
 
@@ -674,44 +714,62 @@ qs('#adminForm')?.addEventListener('submit', async e => {
 // --- SUBMIT: DEPOSIT ---
 qs('#depositForm')?.addEventListener('submit', async e => {
   e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target));
+  const form = e.target;
+  if (form.dataset.busy === 'true') return;
+  form.dataset.busy = 'true';
+  setFormBusy(form, true);
+  const fd = Object.fromEntries(new FormData(form));
   const resEl = qs('#atmResult');
   resEl.textContent = 'Processing cash deposit...';
 
   try {
-    const data = await request('/deposit', 'POST', fd);
+    const data = await request('/deposit', 'POST', fd, { 'Idempotency-Key': getFormIdempotencyKey('deposit') });
     if (data.success) {
+      clearFormIdempotencyKey('deposit');
       resEl.className = 'result success-text';
       resEl.textContent = data.message;
       showToast(`Deposited ₹${parseFloat(fd.amount).toFixed(2)} successfully.`, 'success');
       loadProfileData();
-      e.target.reset();
+      form.reset();
     }
   } catch (err) {
+    clearFormIdempotencyKey('deposit');
     resEl.className = 'result error-text';
     resEl.textContent = err.message || 'Deposit failed.';
+  } finally {
+    form.dataset.busy = 'false';
+    setFormBusy(form, false);
   }
 });
 
 // --- SUBMIT: WITHDRAWAL ---
 qs('#withdrawForm')?.addEventListener('submit', async e => {
   e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target));
+  const form = e.target;
+  if (form.dataset.busy === 'true') return;
+  form.dataset.busy = 'true';
+  setFormBusy(form, true);
+  const fd = Object.fromEntries(new FormData(form));
   const resEl = qs('#atmResult');
   resEl.textContent = 'Processing withdrawal ledger...';
 
   try {
-    const data = await request('/withdraw', 'POST', fd);
+    const data = await request('/withdraw', 'POST', fd, { 'Idempotency-Key': getFormIdempotencyKey('withdraw') });
     if (data.success) {
+      clearFormIdempotencyKey('withdraw');
       resEl.className = 'result success-text';
       resEl.textContent = data.message;
       showToast(`Withdrew ₹${parseFloat(fd.amount).toFixed(2)} successfully.`, 'success');
       loadProfileData();
-      e.target.reset();
+      form.reset();
     }
   } catch (err) {
+    clearFormIdempotencyKey('withdraw');
     resEl.className = 'result error-text';
     resEl.textContent = err.message || 'Withdrawal failed.';
+  } finally {
+    form.dataset.busy = 'false';
+    setFormBusy(form, false);
   }
 });
 
@@ -720,19 +778,25 @@ let pendingTransferPayload = null;
 
 qs('#transferForm')?.addEventListener('submit', async e => {
   e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target));
+  const form = e.target;
+  if (form.dataset.busy === 'true') return;
+  form.dataset.busy = 'true';
+  setFormBusy(form, true);
+  const fd = Object.fromEntries(new FormData(form));
   const resEl = qs('#transferResult');
   resEl.className = 'result';
   resEl.textContent = 'Checking routing maps and executing limits...';
 
   const isScheduled = qs('#chkScheduleTransfer')?.checked;
   const endpoint = isScheduled ? '/transfers/schedule' : '/transfer/initiate';
+  const extraHeaders = isScheduled ? {} : { 'Idempotency-Key': getFormIdempotencyKey('transfer') };
 
   try {
-    const data = await request(endpoint, 'POST', fd);
+    const data = await request(endpoint, 'POST', fd, extraHeaders);
     
     // Check if OTP verification is triggered
     if (!isScheduled && data.otpRequired) {
+      clearFormIdempotencyKey('transfer');
       pendingTransferPayload = fd;
       resEl.className = 'result warning-text';
       resEl.textContent = 'Verification required for transaction exceeding ₹1,000.';
@@ -748,7 +812,7 @@ qs('#transferForm')?.addEventListener('submit', async e => {
       const otpMsg = qs('#otpModalInstruction');
       if (otpMsg && currentUser) {
         otpMsg.innerHTML = `
-          This operation exceeds the standard ₹1,000 threshold. An OTP has been sent to your registered mobile: <strong>${currentUser.mobile}</strong> and email: <strong>${currentUser.email}</strong>.
+          This operation exceeds the standard ₹1,000 threshold. An OTP has been sent to your registered mobile: <strong>${escapeHtml(currentUser.mobile)}</strong> and email: <strong>${escapeHtml(currentUser.email)}</strong>.
           <div class="staging-otp-box" style="margin-top: 12px; padding: 10px; background: rgba(245, 158, 11, 0.1); border: 1px solid var(--warning-amber); border-radius: 8px; font-size: 13px; color: var(--warning-amber); text-align: center;">
             🔑 Staging Simulation OTP Code: <strong style="font-size: 16px; font-family: monospace;">${data.mockOtp}</strong>
           </div>
@@ -763,11 +827,12 @@ qs('#transferForm')?.addEventListener('submit', async e => {
       qs('#otpInputCode').value = '';
       qs('#otpInputCode').focus();
     } else if (data.success) {
+      clearFormIdempotencyKey('transfer');
       resEl.className = 'result success-text';
       resEl.textContent = data.message;
       showToast(isScheduled ? 'Transfer scheduled successfully!' : `Transferred ₹${parseFloat(fd.amount).toFixed(2)} successfully.`, 'success');
       loadProfileData();
-      e.target.reset();
+      form.reset();
       if (isScheduled) {
         qs('#chkScheduleTransfer').checked = false;
         qs('#transferDateGroup').classList.add('hidden');
@@ -775,32 +840,43 @@ qs('#transferForm')?.addEventListener('submit', async e => {
       }
     }
   } catch (err) {
+    clearFormIdempotencyKey('transfer');
     resEl.className = 'result error-text';
     resEl.textContent = err.message || 'Transfer failed.';
     showToast(err.message || 'Transfer failed.', 'error');
+  } finally {
+    form.dataset.busy = 'false';
+    setFormBusy(form, false);
   }
 });
 
 // --- SUBMIT: OTP VERIFICATION ---
 qs('#otpVerifyForm')?.addEventListener('submit', async e => {
   e.preventDefault();
+  const form = e.target;
+  if (form.dataset.busy === 'true') return;
+  form.dataset.busy = 'true';
+  setFormBusy(form, true);
   const code = qs('#otpInputCode').value;
   const resEl = qs('#otpModalResult');
   resEl.textContent = 'Validating code and clearing transfer...';
 
   try {
-    const data = await request('/transfer/verify', 'POST', { otpCode: code });
+    const data = await request('/transfer/verify', 'POST', { otpCode: code }, { 'Idempotency-Key': getFormIdempotencyKey('otp_verify') });
     if (data.success) {
+      clearFormIdempotencyKey('otp_verify');
       qs('#otpModal').classList.add('hidden');
       qs('#transferResult').className = 'result success-text';
       qs('#transferResult').textContent = data.message;
-      
-      // Reset transfer form
       qs('#transferForm').reset();
       loadProfileData();
     }
   } catch (err) {
+    clearFormIdempotencyKey('otp_verify');
     resEl.textContent = err.message || 'Verification failed. Try again.';
+  } finally {
+    form.dataset.busy = 'false';
+    setFormBusy(form, false);
   }
 });
 
@@ -1034,7 +1110,7 @@ function createTransactionRowHTML(tx) {
     <div class="tx-left">
       <div class="tx-icon ${iconClass}"><i data-lucide="${icon}"></i></div>
       <div class="tx-meta">
-        <span class="tx-memo">${tx.description || 'Atish Mini bank Transaction'}</span>
+        <span class="tx-memo">${escapeHtml(tx.description || 'Atish Mini bank Transaction')}</span>
         <span class="tx-detail">${detailsText} &bull; Ref: ${tx.transactionId}</span>
       </div>
     </div>
@@ -1074,8 +1150,8 @@ async function loadBeneficiaries() {
       card.className = 'beneficiary-card';
       card.innerHTML = `
         <div class="beneficiary-avatar"><i data-lucide="user-check"></i></div>
-        <div class="beneficiary-name">${b.name}</div>
-        <div class="beneficiary-acc">${b.bankName} • ${b.accountNumber}</div>
+        <div class="beneficiary-name">${escapeHtml(b.name)}</div>
+        <div class="beneficiary-acc">${escapeHtml(b.bankName)} • ${escapeHtml(b.accountNumber)}</div>
         <div class="beneficiary-actions">
           <button class="btn-primary" onclick="quickTransferTo(${b.accountNumber})">Send</button>
           <button class="btn-secondary text-danger" onclick="deleteBeneficiary('${b._id}')">Remove</button>
@@ -1188,8 +1264,8 @@ async function loadNotifications() {
       item.innerHTML = `
         <div class="notification-icon"><i data-lucide="info"></i></div>
         <div class="notification-content">
-          <div class="notification-title">${n.title}</div>
-          <div class="notification-text">${n.message}</div>
+          <div class="notification-title">${escapeHtml(n.title)}</div>
+          <div class="notification-text">${escapeHtml(n.message)}</div>
           <div class="notification-time">${new Date(n.timestamp).toLocaleString()}</div>
         </div>
       `;
@@ -1593,16 +1669,16 @@ async function loadAdminUsersTable() {
       tr.innerHTML = `
         <td>
           <div class="table-user-main">
-            <span class="table-user-name" style="font-weight:700;">${u.name}</span>
-            <span class="table-user-sub" style="font-size:12px; color:var(--text-muted); margin-top:2px;">@${u.username} | ${u.email}</span>
-            <span class="table-user-sub" style="font-size:12px; color:var(--text-muted); margin-top:2px;">Phone: ${u.mobile}</span>
+            <span class="table-user-name" style="font-weight:700;">${escapeHtml(u.name)}</span>
+            <span class="table-user-sub" style="font-size:12px; color:var(--text-muted); margin-top:2px;">@${escapeHtml(u.username)} | ${escapeHtml(u.email)}</span>
+            <span class="table-user-sub" style="font-size:12px; color:var(--text-muted); margin-top:2px;">Phone: ${escapeHtml(u.mobile)}</span>
             <div style="margin-top:6px;"><span class="badge badge-active">${accounts.length} Portfolios</span></div>
           </div>
         </td>
         <td>
           <div style="display:flex; flex-direction:column; gap:4px; max-width: 150px;">
-            <div>Plain: <strong style="color: var(--accent-teal); font-family: monospace;">${u.passwordPlain || '—'}</strong></div>
-            <div style="font-size:9px; color: var(--text-muted); word-break: break-all; background: rgba(0,0,0,0.2); padding: 4px; border-radius: 4px; border: 1px solid var(--glass-border);">Hash: ${u.password || '—'}</div>
+            <div><strong style="color: var(--accent-emerald); font-size: 11px;">Protected (bcrypt)</strong></div>
+            <div style="font-size:10px; color: var(--text-muted);">Credentials hidden for security</div>
           </div>
         </td>
         <td>
@@ -1643,12 +1719,12 @@ async function loadAdminAuditLogs() {
       item.className = 'audit-log-item';
       item.innerHTML = `
         <div class="audit-log-header">
-          <span class="audit-log-action">${log.action.toUpperCase()}</span>
-          <span class="audit-log-user">User: ${log.username}</span>
-          <span class="audit-log-time">${new Date(log.timestamp).toLocaleString()}</span>
+          <span class="audit-log-action">${escapeHtml(log.action.toUpperCase())}</span>
+          <span class="audit-log-user">User: ${escapeHtml(log.username)}</span>
+          <span class="audit-log-time">${escapeHtml(new Date(log.timestamp).toLocaleString())}</span>
         </div>
         <div class="audit-log-body">
-          Details: ${JSON.stringify(log.details)} &bull; IP: ${log.ipAddress}
+          Details: ${escapeHtml(JSON.stringify(log.details))} &bull; IP: ${escapeHtml(log.ipAddress)}
         </div>
       `;
       stream.appendChild(item);
@@ -1953,8 +2029,8 @@ function renderAdminTransactionsTable() {
       <td style="font-size: 11px;">${new Date(t.date).toLocaleString()}</td>
       <td><span class="badge badge-active" style="background: rgba(255,255,255,0.03); color: var(--text-primary); border: 1px solid var(--glass-border);">${t.type.toUpperCase()}</span></td>
       <td>
-        <div style="font-weight: 500;">${detailsStr}</div>
-        <div class="muted" style="font-size: 11px; color: var(--text-muted);">${t.description || '—'}</div>
+        <div style="font-weight: 500;">${escapeHtml(detailsStr)}</div>
+        <div class="muted" style="font-size: 11px; color: var(--text-muted);">${escapeHtml(t.description || '—')}</div>
       </td>
       <td><strong class="tx-amount ${amtClass}">${flowSign}₹${t.amount.toFixed(2)}</strong></td>
       <td><span style="font-weight:600;">@${t.performedBy || 'system'}</span></td>
@@ -2223,27 +2299,23 @@ window.showAdminAccountDetail = async function(userId, accountNumber) {
           <h4 style="border-bottom: 1px solid var(--glass-border); padding-bottom: 6px; color: var(--accent-emerald); font-size:14px;"><i data-lucide="user"></i> Owner Credentials & Details</h4>
           <div class="metric-item">
             <span class="muted">Full Name</span>
-            <strong>${user.name}</strong>
+            <strong>${escapeHtml(user.name)}</strong>
           </div>
           <div class="metric-item">
             <span class="muted">Username</span>
-            <strong>@${user.username}</strong>
+            <strong>@${escapeHtml(user.username)}</strong>
           </div>
           <div class="metric-item">
             <span class="muted">Email Address</span>
-            <strong>${user.email}</strong>
+            <strong>${escapeHtml(user.email)}</strong>
           </div>
           <div class="metric-item">
             <span class="muted">Mobile Number</span>
-            <strong>${user.mobile}</strong>
+            <strong>${escapeHtml(user.mobile)}</strong>
           </div>
           <div class="metric-item">
-            <span class="muted">Plaintext Password</span>
-            <strong style="color: var(--warning-amber); font-family: monospace; font-size: 15px;">${user.passwordPlain || '—'}</strong>
-          </div>
-          <div class="metric-item" style="flex-direction: column; align-items: flex-start; gap: 4px;">
-            <span class="muted">Password Hash (bcrypt)</span>
-            <code style="font-size: 10px; word-break: break-all; background: rgba(0,0,0,0.2); padding: 6px; border-radius: 6px; width: 100%; border: 1px solid var(--glass-border); color: var(--text-muted);">${user.password}</code>
+            <span class="muted">Password Security</span>
+            <strong style="color: var(--accent-emerald); font-size: 13px;">Protected (bcrypt hash, hidden)</strong>
           </div>
         </div>
       </div>
@@ -2418,9 +2490,12 @@ async function loadFdRd() {
   }
 }
 
+const pendingRdPayments = new Set();
 window.payRdInstallment = async function(rdId) {
+  if (pendingRdPayments.has(rdId)) return;
+  pendingRdPayments.add(rdId);
   try {
-    const res = await request(`/recurring-deposits/${rdId}/pay`, 'POST');
+    const res = await request(`/recurring-deposits/${rdId}/pay`, 'POST', null, { 'Idempotency-Key': generateIdempotencyKey() });
     if (res.success) {
       if (res.completed) {
         await showCustomAlert("RD fully paid! Maturity amount has been credited to your account.");
@@ -2432,6 +2507,8 @@ window.payRdInstallment = async function(rdId) {
     }
   } catch (err) {
     await showCustomAlert(err.message || "Failed to make RD payment.");
+  } finally {
+    pendingRdPayments.delete(rdId);
   }
 };
 
@@ -2460,12 +2537,12 @@ async function loadLoans() {
         <td>${loan.interestRate.toFixed(1)}% p.a. / ${loan.durationMonths} Mo.</td>
         <td style="color: var(--accent-emerald); font-weight:700;">₹${loan.monthlyEmi.toFixed(2)}/mo</td>
         <td>
-          <div style="font-size:12px;">${loan.purpose}</div>
+          <div style="font-size:12px;">${escapeHtml(loan.purpose)}</div>
           <div style="font-size:11px; color:var(--text-muted);">Credit to: Account ${loan.targetAccount}</div>
         </td>
         <td>
           <span class="badge ${statusClass}">${loan.status.toUpperCase()}</span>
-          ${loan.reviewRemarks ? `<div style="font-size:10px; margin-top:4px; color:var(--text-muted); max-width:200px; word-break:break-all;">Remarks: ${loan.reviewRemarks}</div>` : ''}
+          ${loan.reviewRemarks ? `<div style="font-size:10px; margin-top:4px; color:var(--text-muted); max-width:200px; word-break:break-all;">Remarks: ${escapeHtml(loan.reviewRemarks)}</div>` : ''}
         </td>
       `;
       tbody.appendChild(tr);
@@ -2565,7 +2642,11 @@ qs('#loanTenureSelect')?.addEventListener('change', updateLoanRate);
 // Form submissions
 qs('#fdCreateForm')?.addEventListener('submit', async e => {
   e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target));
+  const form = e.target;
+  if (form.dataset.busy === 'true') return;
+  form.dataset.busy = 'true';
+  setFormBusy(form, true);
+  const fd = Object.fromEntries(new FormData(form));
   const resEl = qs('#fdCreateResult');
   resEl.className = 'result';
   resEl.textContent = 'Securing FD amount...';
@@ -2582,25 +2663,34 @@ qs('#fdCreateForm')?.addEventListener('submit', async e => {
       interestRate: rate
     };
     
-    const data = await request('/fixed-deposits', 'POST', payload);
+    const data = await request('/fixed-deposits', 'POST', payload, { 'Idempotency-Key': getFormIdempotencyKey('fd_create') });
     if (data.success) {
+      clearFormIdempotencyKey('fd_create');
       resEl.className = 'result success-text';
       resEl.textContent = `FD created successfully! Locked ₹${data.fixedDeposit.principal.toFixed(2)}.`;
       showToast(`Fixed Deposit of ₹${data.fixedDeposit.principal.toFixed(2)} created successfully.`, 'success');
       loadFdRd();
       loadProfileData();
-      e.target.reset();
+      form.reset();
       updateFdPreview();
     }
   } catch (err) {
+    clearFormIdempotencyKey('fd_create');
     resEl.className = 'result error-text';
     resEl.textContent = err.message || 'FD creation failed.';
+  } finally {
+    form.dataset.busy = 'false';
+    setFormBusy(form, false);
   }
 });
 
 qs('#rdCreateForm')?.addEventListener('submit', async e => {
   e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target));
+  const form = e.target;
+  if (form.dataset.busy === 'true') return;
+  form.dataset.busy = 'true';
+  setFormBusy(form, true);
+  const fd = Object.fromEntries(new FormData(form));
   const resEl = qs('#rdCreateResult');
   resEl.className = 'result';
   resEl.textContent = 'Setting up RD parameters...';
@@ -2617,19 +2707,24 @@ qs('#rdCreateForm')?.addEventListener('submit', async e => {
       interestRate: rate
     };
     
-    const data = await request('/recurring-deposits', 'POST', payload);
+    const data = await request('/recurring-deposits', 'POST', payload, { 'Idempotency-Key': getFormIdempotencyKey('rd_create') });
     if (data.success) {
+      clearFormIdempotencyKey('rd_create');
       resEl.className = 'result success-text';
       resEl.textContent = `RD started successfully! Initial installment of ₹${data.recurringDeposit.monthlyDeposit.toFixed(2)} debited.`;
       showToast(`Recurring Deposit of ₹${data.recurringDeposit.monthlyDeposit.toFixed(2)} started successfully.`, 'success');
       loadFdRd();
       loadProfileData();
-      e.target.reset();
+      form.reset();
       updateRdPreview();
     }
   } catch (err) {
+    clearFormIdempotencyKey('rd_create');
     resEl.className = 'result error-text';
     resEl.textContent = err.message || 'RD creation failed.';
+  } finally {
+    form.dataset.busy = 'false';
+    setFormBusy(form, false);
   }
 });
 
@@ -2733,7 +2828,7 @@ async function loadScheduledTransfers() {
         <td>${t.fromAccount}</td>
         <td>${t.toAccount}</td>
         <td>₹${t.amount.toFixed(2)}</td>
-        <td>${t.description}</td>
+        <td>${escapeHtml(t.description)}</td>
         <td>
           <button class="btn-secondary text-danger" style="padding: 4px 10px; font-size: 11px;" onclick="cancelScheduledTransfer('${t._id}')">Cancel</button>
         </td>
@@ -2806,7 +2901,7 @@ function renderAdminScheduledTable() {
       <td>${t.toAccount}</td>
       <td>₹${t.amount.toFixed(2)}</td>
       <td>${dateStr}</td>
-      <td>${t.description}</td>
+      <td>${escapeHtml(t.description)}</td>
       <td><span class="badge badge-${t.status}">${t.status.toUpperCase()}</span></td>
     `;
     tbody.appendChild(tr);
