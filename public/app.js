@@ -175,8 +175,6 @@ let currentUser = null;
 let isAdmin = false;
 let token = null;
 let transactionsCache = [];
-let financialChartInstance = null;
-let spendingIncomeTrendChartInstance = null;
 
 // Helper: Post JSON to server with Auth Token
 async function request(url, method = 'GET', data = null, extraHeaders = {}) {
@@ -229,11 +227,10 @@ function showPanel(panelId) {
     'dashboard': 'Account Dashboard',
     'accounts': 'Manage Portfolio Ledgers',
     'transactions': 'Transaction Audit Log',
-    'beneficiaries': 'Wire Transfer Directory',
     'statements': 'On-Demand Bank Statements',
     'profile': 'Membership Security Settings',
     'notifications': 'Security Notifications Alert',
-    'fd-rd': 'Fixed & Recurring Deposits',
+    'fd-rd': 'Fixed Deposits',
     'loans': 'Loan Portfolios & Amortization',
     'admin-dashboard': 'Atish Mini bank Central Security Console',
     'admin-users': 'Atish Mini bank Central User Directory'
@@ -246,17 +243,14 @@ function showPanel(panelId) {
   if (currentUser || isAdmin) {
     if (panelId === 'dashboard') {
       loadProfileData();
-      renderDashboardCharts();
+      loadTransactionsHistory();
     } else if (panelId === 'accounts') {
       loadAccounts();
     } else if (panelId === 'transactions') {
       loadTransactionsHistory();
-    } else if (panelId === 'beneficiaries') {
-      loadBeneficiaries();
     } else if (panelId === 'fd-rd') {
       loadFdRd();
       updateFdPreview();
-      updateRdPreview();
     } else if (panelId === 'loans') {
       loadLoans();
       updateEmiPreview();
@@ -332,7 +326,7 @@ function setAuthState(adminMode) {
     if (adminNav) adminNav.classList.remove('hidden');
     
     // Hide standard navigation tabs
-    const tabs = ['#sb-dashboard', '#sb-accounts', '#sb-beneficiaries', '#sb-fd-rd', '#sb-loans', '#sb-statements', '#sb-profile'];
+    const tabs = ['#sb-dashboard', '#sb-accounts', '#sb-fd-rd', '#sb-loans', '#sb-statements', '#sb-profile'];
     tabs.forEach(selector => {
       const el = qs(selector);
       if (el) el.style.display = 'none';
@@ -350,7 +344,7 @@ function setAuthState(adminMode) {
     if (adminNav) adminNav.classList.add('hidden');
     
     // Show standard tabs
-    const tabs = ['#sb-dashboard', '#sb-accounts', '#sb-beneficiaries', '#sb-fd-rd', '#sb-loans', '#sb-statements', '#sb-profile'];
+    const tabs = ['#sb-dashboard', '#sb-accounts', '#sb-fd-rd', '#sb-loans', '#sb-statements', '#sb-profile'];
     tabs.forEach(selector => {
       const el = qs(selector);
       if (el) el.style.display = 'flex';
@@ -484,8 +478,6 @@ async function loadProfileData() {
 
         // Populate Preferences checkboxes
         const prefs = currentUser.preferences || {};
-        const setOtp = qs('#setSecurityOtp');
-        if (setOtp) setOtp.checked = !!prefs.otpEnabled;
         const setEmailPref = qs('#setNotifEmail');
         if (setEmailPref) setEmailPref.checked = !!prefs.notifyEmail;
         const setTransferPref = qs('#setNotifTransfer');
@@ -559,36 +551,6 @@ function populateAccountDropdowns(accounts) {
 
     if (currentVal) select.value = currentVal;
   });
-}
-
-// Create live mock SMS/Email toast message in the UI
-function createMockToast(title, body, otp = null) {
-  const tray = qs('#mockNotificationsArea');
-  if (!tray) return;
-
-  const toast = document.createElement('div');
-  toast.className = 'mock-toast';
-  toast.innerHTML = `
-    <div class="mock-toast-icon"><i data-lucide="smartphone"></i></div>
-    <div class="mock-toast-content">
-      <span class="mock-toast-title">${escapeHtml(title)}</span>
-      <span class="mock-toast-body">${escapeHtml(body)}</span>
-      ${otp ? `<strong class="mock-toast-otp">${escapeHtml(otp)}</strong>` : ''}
-    </div>
-  `;
-
-  tray.appendChild(toast);
-  if (window.lucide) window.lucide.createIcons();
-
-  // Play a mock sound/visual blink
-  toast.style.border = '1px solid var(--warning-amber)';
-
-  // Remove toast automatically after 10 seconds
-  setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transform = 'translateY(10px)';
-    setTimeout(() => toast.remove(), 300);
-  }, 10000);
 }
 
 // --- ATM TABS TOGGLE ---
@@ -774,8 +736,6 @@ qs('#withdrawForm')?.addEventListener('submit', async e => {
 });
 
 // --- SUBMIT: WIRE TRANSFER ---
-let pendingTransferPayload = null;
-
 qs('#transferForm')?.addEventListener('submit', async e => {
   e.preventDefault();
   const form = e.target;
@@ -794,39 +754,7 @@ qs('#transferForm')?.addEventListener('submit', async e => {
   try {
     const data = await request(endpoint, 'POST', fd, extraHeaders);
     
-    // Check if OTP verification is triggered
-    if (!isScheduled && data.otpRequired) {
-      clearFormIdempotencyKey('transfer');
-      pendingTransferPayload = fd;
-      resEl.className = 'result warning-text';
-      resEl.textContent = 'Verification required for transaction exceeding ₹1,000.';
-      
-      // Spawn mock toast
-      createMockToast(
-        'ATISH SECURE AUTHENTICATOR', 
-        `Alert: High value transfer of ₹${parseFloat(fd.amount).toFixed(2)} initiated to Account ${fd.to}. OTP sent to mobile: ${currentUser?.mobile || ''} and email: ${currentUser?.email || ''}. Enter code:`,
-        data.mockOtp
-      );
-
-      // Update instructions dynamically
-      const otpMsg = qs('#otpModalInstruction');
-      if (otpMsg && currentUser) {
-        otpMsg.innerHTML = `
-          This operation exceeds the standard ₹1,000 threshold. An OTP has been sent to your registered mobile: <strong>${escapeHtml(currentUser.mobile)}</strong> and email: <strong>${escapeHtml(currentUser.email)}</strong>.
-          <div class="staging-otp-box" style="margin-top: 12px; padding: 10px; background: rgba(245, 158, 11, 0.1); border: 1px solid var(--warning-amber); border-radius: 8px; font-size: 13px; color: var(--warning-amber); text-align: center;">
-            🔑 Staging Simulation OTP Code: <strong style="font-size: 16px; font-family: monospace;">${data.mockOtp}</strong>
-          </div>
-        `;
-      }
-
-      // Sync notifications count badge immediately
-      loadNotificationsCount();
-
-      // Open OTP verify modal
-      qs('#otpModal').classList.remove('hidden');
-      qs('#otpInputCode').value = '';
-      qs('#otpInputCode').focus();
-    } else if (data.success) {
+    if (data.success) {
       clearFormIdempotencyKey('transfer');
       resEl.className = 'result success-text';
       resEl.textContent = data.message;
@@ -848,43 +776,6 @@ qs('#transferForm')?.addEventListener('submit', async e => {
     form.dataset.busy = 'false';
     setFormBusy(form, false);
   }
-});
-
-// --- SUBMIT: OTP VERIFICATION ---
-qs('#otpVerifyForm')?.addEventListener('submit', async e => {
-  e.preventDefault();
-  const form = e.target;
-  if (form.dataset.busy === 'true') return;
-  form.dataset.busy = 'true';
-  setFormBusy(form, true);
-  const code = qs('#otpInputCode').value;
-  const resEl = qs('#otpModalResult');
-  resEl.textContent = 'Validating code and clearing transfer...';
-
-  try {
-    const data = await request('/transfer/verify', 'POST', { otpCode: code }, { 'Idempotency-Key': getFormIdempotencyKey('otp_verify') });
-    if (data.success) {
-      clearFormIdempotencyKey('otp_verify');
-      qs('#otpModal').classList.add('hidden');
-      qs('#transferResult').className = 'result success-text';
-      qs('#transferResult').textContent = data.message;
-      qs('#transferForm').reset();
-      loadProfileData();
-    }
-  } catch (err) {
-    clearFormIdempotencyKey('otp_verify');
-    resEl.textContent = err.message || 'Verification failed. Try again.';
-  } finally {
-    form.dataset.busy = 'false';
-    setFormBusy(form, false);
-  }
-});
-
-qs('#btnCancelOtp')?.addEventListener('click', () => {
-  qs('#otpModal').classList.add('hidden');
-  qs('#transferResult').className = 'result error-text';
-  qs('#transferResult').textContent = 'Transaction aborted by the user.';
-  pendingTransferPayload = null;
 });
 
 // --- VIEW PORTFOLIOS / ACCOUNTS ---
@@ -1131,119 +1022,6 @@ function createTransactionRowHTML(tx) {
 qs('#txFilterType')?.addEventListener('change', applyTransactionFilters);
 qs('#txSearchKeyword')?.addEventListener('input', applyTransactionFilters);
 
-// --- BENEFICIARIES DIRECTORY ---
-async function loadBeneficiaries() {
-  const grid = qs('#beneficiariesGrid');
-  grid.innerHTML = '<div class="muted">Querying directories...</div>';
-
-  try {
-    const list = await request('/beneficiaries');
-    grid.innerHTML = '';
-    
-    if (list.length === 0) {
-      grid.innerHTML = getEmptyStateHTML('No Saved Beneficiaries', 'Create directory shortcuts to easily execute single-click wire transfers.', 'contact');
-      return;
-    }
-
-    list.forEach(b => {
-      const card = document.createElement('div');
-      card.className = 'beneficiary-card';
-      card.innerHTML = `
-        <div class="beneficiary-avatar"><i data-lucide="user-check"></i></div>
-        <div class="beneficiary-name">${escapeHtml(b.name)}</div>
-        <div class="beneficiary-acc">${escapeHtml(b.bankName)} • ${escapeHtml(b.accountNumber)}</div>
-        <div class="beneficiary-actions">
-          <button class="btn-primary" onclick="quickTransferTo(${b.accountNumber})">Send</button>
-          <button class="btn-secondary text-danger" onclick="deleteBeneficiary('${b._id}')">Remove</button>
-        </div>
-      `;
-      grid.appendChild(card);
-    });
-
-    if (window.lucide) window.lucide.createIcons();
-  } catch (err) {
-    grid.innerHTML = '<div class="error-text">Failed to load directory.</div>';
-  }
-}
-
-// Add Beneficiary form submission
-qs('#addBeneficiaryForm')?.addEventListener('submit', async e => {
-  e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target));
-  const resEl = qs('#beneficiaryResult');
-  resEl.textContent = 'Validating account connection...';
-
-  try {
-    await request('/beneficiaries', 'POST', fd);
-    resEl.className = 'result success-text';
-    resEl.textContent = 'Beneficiary successfully saved.';
-    e.target.reset();
-    loadBeneficiaries();
-  } catch (err) {
-    resEl.className = 'result error-text';
-    resEl.textContent = err.message || 'Failed to save beneficiary.';
-  }
-});
-
-// Delete Beneficiary
-window.deleteBeneficiary = async function(id) {
-  if (!await showCustomConfirm('Are you sure you want to delete this beneficiary?')) return;
-  try {
-    await request(`/beneficiaries/${id}`, 'DELETE');
-    showToast('Beneficiary deleted.', 'success');
-    loadBeneficiaries();
-  } catch (err) {
-    await showCustomAlert(err.message || 'Error deleting beneficiary.');
-  }
-};
-
-// Autofill Transfer Box
-window.quickTransferTo = function(accountNumber) {
-  showPanel('dashboard');
-  qs('#transferToInput').value = accountNumber;
-  qs('#transferForm').querySelector('input[name="amount"]').focus();
-};
-
-// Beneficiary select lookup modal bindings
-qs('#btnChooseBeneficiary')?.addEventListener('click', async () => {
-  const modalList = qs('#beneficiaryChooseList');
-  modalList.innerHTML = '<div class="muted">Retrieving directory...</div>';
-  qs('#beneficiaryChooseModal').classList.remove('hidden');
-
-  try {
-    const list = await request('/beneficiaries');
-    modalList.innerHTML = '';
-
-    if (list.length === 0) {
-      modalList.innerHTML = '<div class="muted">No beneficiaries saved yet. Go to the Beneficiaries tab.</div>';
-      return;
-    }
-
-    list.forEach(b => {
-      const item = document.createElement('div');
-      item.className = 'choose-beneficiary-item';
-      item.innerHTML = `
-        <div>
-          <strong>${b.name}</strong>
-          <div class="muted" style="font-size: 11px;">Acct: ${b.accountNumber} (${b.bankName})</div>
-        </div>
-        <button class="btn-secondary">Select</button>
-      `;
-      item.addEventListener('click', () => {
-        qs('#transferToInput').value = b.accountNumber;
-        closeBeneficiaryChooseModal();
-      });
-      modalList.appendChild(item);
-    });
-  } catch (err) {
-    modalList.innerHTML = '<div class="error-text">Failed to load directory.</div>';
-  }
-});
-
-window.closeBeneficiaryChooseModal = function() {
-  qs('#beneficiaryChooseModal').classList.add('hidden');
-};
-
 // --- SECURITY NOTIFICATIONS INBOX ---
 async function loadNotifications() {
   const listEl = qs('#notificationsList');
@@ -1435,150 +1213,6 @@ const doc = new jsPDFCtor();
     resEl.textContent = err.message || 'Error rendering statement.';
   }
 });
-
-// --- FINANCIAL ANALYTICS (Chart.js Integration) ---
-function renderDashboardCharts() {
-  if (!transactionsCache || transactionsCache.length === 0) {
-    request('/transactions').then(data => {
-      transactionsCache = data || [];
-      renderChartsNow();
-    }).catch(e => console.error("Could not render analytics:", e));
-  } else {
-    renderChartsNow();
-  }
-}
-
-async function renderChartsNow() {
-  const canvas = qs('#financialChart');
-  if (!canvas) return;
-
-  if (financialChartInstance) {
-    financialChartInstance.destroy();
-  }
-
-  let summary = { totalSpending: 0, totalIncome: 0, totalBalance: 0 };
-  try {
-    const data = await request('/analytics/summary');
-    if (data.success) {
-      summary = data;
-      const spendEl = qs('#dashMonthlySpending');
-      if (spendEl) spendEl.textContent = `₹${summary.totalSpending.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
-      const incEl = qs('#dashMonthlyIncome');
-      if (incEl) incEl.textContent = `₹${summary.totalIncome.toLocaleString(undefined, {minimumFractionDigits: 2})}`;
-    }
-  } catch (e) {
-    console.warn("Could not query backend analytics:", e);
-  }
-
-  const accounts = currentUser ? (currentUser.accounts || []) : [];
-  const accNums = accounts.map(a => a.accountNumber);
-  
-  const relevant = transactionsCache.filter(t => {
-    return t.accountNumber && accNums.includes(t.accountNumber) ||
-           t.fromAccount && accNums.includes(t.fromAccount) ||
-           t.toAccount && accNums.includes(t.toAccount);
-  });
-
-  let deposits = 0;
-  let withdrawals = 0;
-  let transfersOut = 0;
-  let transfersIn = 0;
-
-  relevant.forEach(t => {
-    if (t.type === 'deposit') deposits += t.amount;
-    else if (t.type === 'withdrawal') withdrawals += t.amount;
-    else if (t.type === 'transfer') {
-      const isSender = accNums.includes(t.fromAccount);
-      if (isSender) transfersOut += t.amount;
-      else transfersIn += t.amount;
-    }
-  });
-
-  const ctx = canvas.getContext('2d');
-  
-  financialChartInstance = new Chart(ctx, {
-    type: 'doughnut',
-    data: {
-      labels: ['Deposits', 'Withdrawals', 'Transfers (Out)', 'Transfers (In)'],
-      datasets: [{
-        data: [deposits, withdrawals, transfersOut, transfersIn],
-        backgroundColor: [
-          '#10b981',
-          '#ef4444',
-          '#06b6d4',
-          '#3b82f6'
-        ],
-        borderWidth: 2,
-        borderColor: '#060b19'
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: {
-          position: 'bottom',
-          labels: {
-            color: '#94a3b8',
-            font: { family: 'Plus Jakarta Sans', size: 11 }
-          }
-        }
-      },
-      cutout: '65%'
-    }
-  });
-
-  const trendCanvas = qs('#spendingIncomeTrendChart');
-  if (trendCanvas) {
-    if (spendingIncomeTrendChartInstance) {
-      spendingIncomeTrendChartInstance.destroy();
-    }
-    const trendCtx = trendCanvas.getContext('2d');
-    spendingIncomeTrendChartInstance = new Chart(trendCtx, {
-      type: 'bar',
-      data: {
-        labels: ['Month Summary'],
-        datasets: [
-          {
-            label: 'Earnings (Income)',
-            data: [summary.totalIncome],
-            backgroundColor: '#10b981',
-            borderRadius: 6
-          },
-          {
-            label: 'Expenses (Spending)',
-            data: [summary.totalSpending],
-            backgroundColor: '#ef4444',
-            borderRadius: 6
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: {
-            position: 'bottom',
-            labels: {
-              color: '#94a3b8',
-              font: { family: 'Plus Jakarta Sans', size: 11 }
-            }
-          }
-        },
-        scales: {
-          x: {
-            grid: { display: false },
-            ticks: { color: '#94a3b8' }
-          },
-          y: {
-            grid: { color: 'rgba(255,255,255,0.05)' },
-            ticks: { color: '#94a3b8' }
-          }
-        }
-      }
-    });
-  }
-}
 
 // --- SECURE CENTRAL ADMIN DASHBOARD ---
 async function loadAdminDashboard() {
@@ -1849,35 +1483,19 @@ qs('#settingsContactForm')?.addEventListener('submit', async e => {
   }
 });
 
-// Security (Password & OTP Toggles)
+// Security (Password Change)
 qs('#settingsSecurityForm')?.addEventListener('submit', async e => {
   e.preventDefault();
-  const fd = Object.fromEntries(new FormData(e.target));
   const resEl = qs('#setSecurityResult');
   resEl.className = 'result';
   resEl.textContent = 'Processing security settings...';
 
-  const otpEnabled = qs('#setSecurityOtp').checked;
   const curPass = e.target.querySelector('input[name="currentPassword"]').value;
   const newPass = e.target.querySelector('input[name="newPassword"]').value;
   const conPass = e.target.querySelector('input[name="confirmPassword"]').value;
 
   try {
-    // 1. Sync OTP preferences
-    const notifyEmail = qs('#setNotifEmail').checked;
-    const alertTransfer = qs('#setNotifTransfer').checked;
-    const alertDeposit = qs('#setNotifDeposit').checked;
-    const alertWithdraw = qs('#setNotifWithdraw').checked;
-
-    await request('/me/preferences', 'PUT', {
-      otpEnabled,
-      notifyEmail,
-      alertTransfer,
-      alertDeposit,
-      alertWithdraw
-    });
-
-    // 2. If password change is requested
+    // Change password if requested
     if (curPass || newPass || conPass) {
       if (newPass !== conPass) {
         throw new Error('New password and confirmation do not match.');
@@ -1908,14 +1526,12 @@ qs('#settingsNotificationsForm')?.addEventListener('submit', async e => {
   resEl.textContent = 'Updating alert preferences...';
 
   try {
-    const otpEnabled = qs('#setSecurityOtp').checked;
     const notifyEmail = qs('#setNotifEmail').checked;
     const alertTransfer = qs('#setNotifTransfer').checked;
     const alertDeposit = qs('#setNotifDeposit').checked;
     const alertWithdraw = qs('#setNotifWithdraw').checked;
 
     await request('/me/preferences', 'PUT', {
-      otpEnabled,
       notifyEmail,
       alertTransfer,
       alertDeposit,
@@ -1932,7 +1548,7 @@ qs('#settingsNotificationsForm')?.addEventListener('submit', async e => {
 });
 
 
-// --- ADMIN TABS SWITCH (Operations vs Transactions vs Raw DB) ---
+// --- ADMIN TABS SWITCH (Operations vs Transactions vs Scheduled) ---
 qs('#adminTabOps')?.addEventListener('click', () => {
   setAdminActiveTab('ops');
 });
@@ -1941,24 +1557,16 @@ qs('#adminTabTxns')?.addEventListener('click', () => {
   setAdminActiveTab('txns');
 });
 
-qs('#adminTabRawDb')?.addEventListener('click', () => {
-  setAdminActiveTab('raw');
-});
-
 function setAdminActiveTab(tab) {
   qs('#adminTabOps').classList.toggle('active', tab === 'ops');
   qs('#adminTabTxns').classList.toggle('active', tab === 'txns');
   qs('#adminTabScheduled').classList.toggle('active', tab === 'scheduled');
-  qs('#adminTabRawDb').classList.toggle('active', tab === 'raw');
   
   qs('#adminOpsControlContainer').classList.toggle('hidden', tab !== 'ops');
   qs('#adminTxnsContainer').classList.toggle('hidden', tab !== 'txns');
   qs('#adminScheduledContainer').classList.toggle('hidden', tab !== 'scheduled');
-  qs('#adminRawDbContainer').classList.toggle('hidden', tab !== 'raw');
   
-  if (tab === 'raw') {
-    loadAdminRawDb();
-  } else if (tab === 'txns') {
+  if (tab === 'txns') {
     loadAdminTransactions();
   } else if (tab === 'scheduled') {
     loadAdminScheduledTransfers();
@@ -2041,58 +1649,6 @@ function renderAdminTransactionsTable() {
 
 qs('#adminSearchTxns')?.addEventListener('input', renderAdminTransactionsTable);
 
-// Raw DB Inspector Logic
-window.rawDbCache = null;
-
-async function loadAdminRawDb() {
-  const codeBox = qs('#rawDbJsonCode');
-  codeBox.textContent = 'Querying database collections...';
-
-  try {
-    const data = await request('/admin/raw-db');
-    window.rawDbCache = data;
-    
-    // Find active collection button or default to 'users'
-    const activeBtn = qs('.db-collection-tabs button.active-col-btn');
-    const colName = activeBtn ? activeBtn.dataset.col : 'users';
-    
-    renderRawDbCollection(colName);
-  } catch (err) {
-    codeBox.textContent = err.message || 'Error loading database.';
-  }
-}
-
-function renderRawDbCollection(colName) {
-  const codeBox = qs('#rawDbJsonCode');
-  if (!window.rawDbCache || !window.rawDbCache[colName]) {
-    codeBox.textContent = `Collection ${colName} is empty or undefined.`;
-    return;
-  }
-
-  codeBox.textContent = JSON.stringify(window.rawDbCache[colName], null, 2);
-  
-  // Update active style on tabs
-  qsa('.db-collection-tabs button').forEach(b => {
-    b.classList.toggle('active-col-btn', b.dataset.col === colName);
-    // highlight design
-    if (b.dataset.col === colName) {
-      b.style.background = 'rgba(16, 185, 129, 0.1)';
-      b.style.borderColor = 'var(--accent-emerald)';
-    } else {
-      b.style.background = '';
-      b.style.borderColor = '';
-    }
-  });
-}
-
-// Bind tabs clicks dynamically
-qsa('.db-collection-tabs button').forEach(b => {
-  b.addEventListener('click', () => {
-    if (b.dataset.col) renderRawDbCollection(b.dataset.col);
-  });
-});
-
-
 // --- ADMIN ACCOUNT DETAIL INSPECTOR MODAL ---
 window.showAdminAccountDetail = async function(userId, accountNumber) {
   const modal = qs('#adminAccountDetailModal');
@@ -2106,24 +1662,15 @@ window.showAdminAccountDetail = async function(userId, accountNumber) {
   modal.classList.remove('hidden');
   
   try {
-    const users = await request('/admin/users');
-    const user = users.find(u => String(u._id) === String(userId));
+    const detail = await request(`/admin/users/${encodeURIComponent(userId)}/details`);
+    const user = detail.user;
     if (!user) {
       content.innerHTML = '<div class="error-text">User not found.</div>';
       return;
     }
-    
-    // Retrieve all account numbers for this user
     const userAccounts = user.accounts || [];
     const userAccountNumbers = userAccounts.map(a => parseInt(a.accountNumber));
-    
-    const txns = await request('/transactions');
-    // Filter transactions involving any of the user's accounts
-    const accTxns = txns.filter(t => 
-      userAccountNumbers.includes(parseInt(t.accountNumber)) || 
-      userAccountNumbers.includes(parseInt(t.fromAccount)) || 
-      userAccountNumbers.includes(parseInt(t.toAccount))
-    );
+    const accTxns = detail.transactions || [];
     
     // Sort descending (latest/last first)
     accTxns.sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -2159,11 +1706,8 @@ window.showAdminAccountDetail = async function(userId, accountNumber) {
       });
     }
 
-    // Retrieve active deposits and loans for this user via raw db
-    const rawDb = await request('/admin/raw-db');
-    const userFds = (rawDb.fixedDeposits || []).filter(f => String(f.userId) === String(userId));
-    const userRds = (rawDb.recurringDeposits || []).filter(r => String(r.userId) === String(userId));
-    const userLoans = (rawDb.loans || []).filter(l => String(l.userId) === String(userId));
+    const userFds = detail.fixedDeposits || [];
+    const userLoans = detail.loans || [];
 
     // Render user FDs inside auditor panel
     let fdRowsHtml = '';
@@ -2181,29 +1725,6 @@ window.showAdminAccountDetail = async function(userId, accountNumber) {
             <div style="display:flex; justify-content:space-between; margin-top:4px; font-size:11px;">
               <span>Matures: ${new Date(fd.maturesAt).toLocaleDateString()}</span>
               <span>Yield: <strong style="color:var(--accent-emerald);">₹${fd.maturityAmount.toFixed(2)}</strong></span>
-            </div>
-          </div>
-        `;
-      });
-    }
-
-    // Render user RDs inside auditor panel
-    let rdRowsHtml = '';
-    if (userRds.length === 0) {
-      rdRowsHtml = '<div class="muted" style="font-size:12px; padding: 6px 0;">No Recurring Deposits active.</div>';
-    } else {
-      userRds.forEach(rd => {
-        const progressPercent = Math.min(100, Math.round((rd.monthsPaid / rd.durationMonths) * 100));
-        rdRowsHtml += `
-          <div style="padding: 10px; background: rgba(255,255,255,0.01); border: 1px solid var(--glass-border); border-radius: 8px; margin-bottom: 8px; font-size:12px;">
-            <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-              <span>Monthly: <strong>₹${rd.monthlyDeposit.toFixed(2)}</strong></span>
-              <span class="badge badge-${rd.status}">${rd.status}</span>
-            </div>
-            <div style="color:var(--text-muted); font-size:11px;">Rate: ${rd.interestRate}% | Paid: ${rd.monthsPaid}/${rd.durationMonths} Months (${progressPercent}%)</div>
-            <div style="display:flex; justify-content:space-between; margin-top:4px; font-size:11px;">
-              <span>Total Paid: ₹${rd.totalPaid.toFixed(2)}</span>
-              <span>Est Maturity: <strong style="color:var(--accent-teal);">₹${rd.estimatedMaturity.toFixed(2)}</strong></span>
             </div>
           </div>
         `;
@@ -2335,12 +1856,6 @@ window.showAdminAccountDetail = async function(userId, accountNumber) {
           </div>
         </div>
 
-        <div style="margin-top: 15px;">
-          <h4 style="border-bottom: 1px solid var(--glass-border); padding-bottom: 6px; color: var(--accent-teal); margin-bottom: 8px; font-size:14px;"><i data-lucide="layers"></i> Recurring Deposits (RDs)</h4>
-          <div style="max-height: 150px; overflow-y: auto; padding-right: 4px;">
-            ${rdRowsHtml}
-          </div>
-        </div>
       </div>
 
       <div id="auditorTab-loans" class="auditor-tab-panel hidden">
@@ -2416,19 +1931,14 @@ window.adminReviewLoan = async function(loanId, action) {
 async function loadFdRd() {
   const tbody = qs('#myDepositsTableBody');
   if (!tbody) return;
-  tbody.innerHTML = '<tr><td colspan="6" class="muted">Loading deposits...</td></tr>';
-  
+  tbody.innerHTML = '<tr><td colspan="6" class="muted">Loading fixed deposits...</td></tr>';
   try {
     const fds = await request('/fixed-deposits');
-    const rds = await request('/recurring-deposits');
     tbody.innerHTML = '';
-    
-    if (fds.length === 0 && rds.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6">${getEmptyStateHTML('No Active Deposits', 'Open a Fixed Deposit or start a Recurring Deposit to grow your savings.', 'piggy-bank')}</td></tr>`;
+    if (fds.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6">${getEmptyStateHTML('No Active Fixed Deposits', 'Open a Fixed Deposit to grow your savings.', 'piggy-bank')}</td></tr>`;
       return;
     }
-    
-    // Render FDs
     fds.forEach(fd => {
       const tr = document.createElement('tr');
       const maturesDate = new Date(fd.maturesAt).toLocaleDateString();
@@ -2438,79 +1948,20 @@ async function loadFdRd() {
         <td>Locked: ₹${fd.principal.toFixed(2)}</td>
         <td>${fd.interestRate.toFixed(2)}% p.a.</td>
         <td>
-          <div style="font-size:12px;">Maturity Yield: ₹${(fd.maturityAmount - fd.principal).toFixed(2)}</div>
-          <div style="font-size:11px; color:var(--text-muted);">Est: ₹${fd.maturityAmount.toFixed(2)}</div>
+          <div style="font-size:12px;">Yield: ₹${(fd.maturityAmount - fd.principal).toFixed(2)}</div>
+          <div style="font-size:11px; color:var(--text-muted);">Maturity: ₹${fd.maturityAmount.toFixed(2)}</div>
         </td>
         <td>
-          <span class="badge badge-${fd.status}">${fd.status.toUpperCase()}</span>
+          <span class="badge badge-${escapeHtml(fd.status)}">${escapeHtml(fd.status.toUpperCase())}</span>
           <div style="font-size:10px; margin-top:4px; color:var(--text-muted);">Matures: ${maturesDate}</div>
         </td>
       `;
       tbody.appendChild(tr);
     });
-    
-    // Render RDs
-    rds.forEach(rd => {
-      const tr = document.createElement('tr');
-      const progressPercent = Math.min(100, Math.round((rd.monthsPaid / rd.durationMonths) * 100));
-      
-      let actionHtml = '';
-      if (rd.status === 'active') {
-        actionHtml = `<button class="btn-primary" style="padding: 4px 10px; font-size:11px;" onclick="payRdInstallment('${rd._id}')">Pay Installment</button>`;
-      } else {
-        actionHtml = `<span class="badge badge-completed">COMPLETED</span>`;
-      }
-      
-      tr.innerHTML = `
-        <td><strong>Recurring Deposit (RD)</strong></td>
-        <td>Acct: ${rd.accountNumber}</td>
-        <td>Monthly: ₹${rd.monthlyDeposit.toFixed(2)}</td>
-        <td>${rd.interestRate.toFixed(2)}% p.a.</td>
-        <td>
-          <div style="display:flex; flex-direction:column; gap:4px;">
-            <div style="font-size:12px;">Paid: ₹${rd.totalPaid.toFixed(2)} / ₹${(rd.monthlyDeposit * rd.durationMonths).toFixed(2)}</div>
-            <div class="progress-bar-container" style="width:100%; height:6px; background:rgba(255,255,255,0.05); border-radius:3px; overflow:hidden; border: 1px solid rgba(255,255,255,0.05);">
-              <div style="width:${progressPercent}%; height:100%; background:var(--accent-emerald);"></div>
-            </div>
-            <div style="font-size:10px; color:var(--text-muted);">${rd.monthsPaid}/${rd.durationMonths} Months (${progressPercent}%)</div>
-          </div>
-        </td>
-        <td>
-          <div style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
-            ${actionHtml}
-            <div style="font-size:10px; color:var(--text-muted);">Est Maturity: ₹${rd.estimatedMaturity.toFixed(2)}</div>
-          </div>
-        </td>
-      `;
-      tbody.appendChild(tr);
-    });
-    
   } catch (err) {
-    tbody.innerHTML = '<tr><td colspan="6" class="error-text">Failed to load deposits.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="error-text">Failed to load fixed deposits.</td></tr>';
   }
 }
-
-const pendingRdPayments = new Set();
-window.payRdInstallment = async function(rdId) {
-  if (pendingRdPayments.has(rdId)) return;
-  pendingRdPayments.add(rdId);
-  try {
-    const res = await request(`/recurring-deposits/${rdId}/pay`, 'POST', null, { 'Idempotency-Key': generateIdempotencyKey() });
-    if (res.success) {
-      if (res.completed) {
-        await showCustomAlert("RD fully paid! Maturity amount has been credited to your account.");
-      } else {
-        showToast("Monthly installment successfully paid.", "success");
-      }
-      loadFdRd();
-      loadProfileData();
-    }
-  } catch (err) {
-    await showCustomAlert(err.message || "Failed to make RD payment.");
-  } finally {
-    pendingRdPayments.delete(rdId);
-  }
-};
 
 async function loadLoans() {
   const tbody = qs('#myLoansTableBody');
@@ -2571,27 +2022,6 @@ function updateFdPreview() {
   qs('#fdPreviewMaturity').textContent = `₹${maturityAmount.toFixed(2)}`;
 }
 
-function updateRdPreview() {
-  const deposit = parseFloat(qs('#rdAmountInput').value) || 0;
-  const durationSelect = qs('#rdDurationSelect');
-  if (!durationSelect) return;
-  const option = durationSelect.options[durationSelect.selectedIndex];
-  if (!option) return;
-  const rate = parseFloat(option.dataset.rate) || 0;
-  const months = parseInt(durationSelect.value) || 0;
-  
-  const i = (rate / 100) / 12;
-  let estimatedMaturity = 0;
-  for (let m = 1; m <= months; m++) {
-    estimatedMaturity += deposit * Math.pow(1 + i, months - m + 1);
-  }
-  const principal = deposit * months;
-  
-  qs('#rdPreviewRate').textContent = `${rate.toFixed(2)}% p.a.`;
-  qs('#rdPreviewPrincipal').textContent = `₹${principal.toFixed(2)}`;
-  qs('#rdPreviewMaturity').textContent = `₹${estimatedMaturity.toFixed(2)}`;
-}
-
 function updateEmiPreview() {
   const p = parseFloat(qs('#emiAmountSlider').value) || 0;
   const months = parseInt(qs('#emiTenureSlider').value) || 0;
@@ -2629,9 +2059,6 @@ function updateLoanRate() {
 // Bind FD/RD/Loan sliders and form submissions
 qs('#fdAmountInput')?.addEventListener('input', updateFdPreview);
 qs('#fdDurationSelect')?.addEventListener('change', updateFdPreview);
-
-qs('#rdAmountInput')?.addEventListener('input', updateRdPreview);
-qs('#rdDurationSelect')?.addEventListener('change', updateRdPreview);
 
 qs('#emiAmountSlider')?.addEventListener('input', updateEmiPreview);
 qs('#emiTenureSlider')?.addEventListener('input', updateEmiPreview);
@@ -2678,50 +2105,6 @@ qs('#fdCreateForm')?.addEventListener('submit', async e => {
     clearFormIdempotencyKey('fd_create');
     resEl.className = 'result error-text';
     resEl.textContent = err.message || 'FD creation failed.';
-  } finally {
-    form.dataset.busy = 'false';
-    setFormBusy(form, false);
-  }
-});
-
-qs('#rdCreateForm')?.addEventListener('submit', async e => {
-  e.preventDefault();
-  const form = e.target;
-  if (form.dataset.busy === 'true') return;
-  form.dataset.busy = 'true';
-  setFormBusy(form, true);
-  const fd = Object.fromEntries(new FormData(form));
-  const resEl = qs('#rdCreateResult');
-  resEl.className = 'result';
-  resEl.textContent = 'Setting up RD parameters...';
-  
-  try {
-    const durationSelect = qs('#rdDurationSelect');
-    const option = durationSelect.options[durationSelect.selectedIndex];
-    const rate = parseFloat(option.dataset.rate);
-    
-    const payload = {
-      accountNumber: parseInt(fd.accountNumber),
-      monthlyDeposit: parseFloat(fd.monthlyDeposit),
-      durationMonths: parseInt(fd.durationMonths),
-      interestRate: rate
-    };
-    
-    const data = await request('/recurring-deposits', 'POST', payload, { 'Idempotency-Key': getFormIdempotencyKey('rd_create') });
-    if (data.success) {
-      clearFormIdempotencyKey('rd_create');
-      resEl.className = 'result success-text';
-      resEl.textContent = `RD started successfully! Initial installment of ₹${data.recurringDeposit.monthlyDeposit.toFixed(2)} debited.`;
-      showToast(`Recurring Deposit of ₹${data.recurringDeposit.monthlyDeposit.toFixed(2)} started successfully.`, 'success');
-      loadFdRd();
-      loadProfileData();
-      form.reset();
-      updateRdPreview();
-    }
-  } catch (err) {
-    clearFormIdempotencyKey('rd_create');
-    resEl.className = 'result error-text';
-    resEl.textContent = err.message || 'RD creation failed.';
   } finally {
     form.dataset.busy = 'false';
     setFormBusy(form, false);

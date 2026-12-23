@@ -1,79 +1,73 @@
 # MiniBank
 
-A modern mini banking web application built with Node.js, Express, Neon PostgreSQL, and a clean frontend UI. It supports core banking operations like account creation, deposits, withdrawals, transfers, balance lookup, transaction tracking, and admin access.
+A clean, ACID-compliant mini banking web application built with **Node.js**, **Express**, and **Neon PostgreSQL**. It supports account creation/closure, deposits, withdrawals, instant and scheduled transfers, fixed deposits, loans, PDF statements, notifications, and an admin control console.
+
+## Live Demo
+
+[https://atishminibank.onrender.com/](https://atishminibank.onrender.com/)
 
 ## Features
 
-* Create bank accounts
-* Deposit money into an account
-* Withdraw money from an account
-* Transfer money between accounts
-* Check account balance
-* View transaction history
-* Admin dashboard access
-* Session timeout / inactivity logout
-* Responsive dark-themed UI
-* Neon PostgreSQL database integration
-* Render deployment ready
+* **Authentication & Security:** Bcrypt password hashing (no plaintext passwords stored), server-side token revocation on logout, timing-safe admin login, inactivity auto-logout, security headers, and XSS escaping.
+* **Accounts & Core Banking:** Open/close Savings, Current, or Salary accounts, deposit, withdraw, and transfer money between accounts.
+* **ACID & Concurrency Protection:**
+  * Explicit PostgreSQL transactions (`BEGIN` / `COMMIT` / `ROLLBACK`) with safe retries on transient deadlock/serialization errors (`40P01` / `40001`).
+  * Pessimistic row-level locking (`SELECT ... FOR UPDATE`) in ascending `accountNumber` order to prevent overspending and opposing-transfer deadlocks.
+  * PostgreSQL-backed `Idempotency-Key` support to prevent duplicate financial operations on double-clicks or retries.
+  * Database-level `CHECK` and `UNIQUE` constraints ensuring balances can never go negative and amounts stay valid.
+  * `FOR UPDATE SKIP LOCKED` for worker-safe scheduled transfer execution.
+* **Additional Banking Features:** Fixed Deposits (FD), Loans with admin approval/rejection, Scheduled future transfers, Transaction history & search, On-demand PDF statements (jsPDF), Notifications, Dark/Light theme, and Responsive mobile UI.
+* **Admin Console:** View system stats, audit logs, transactions, scheduled wires, scoped user details, freeze/unfreeze accounts, suspend/activate users, and review loan applications.
+
+## Screenshots
+
+### Login & Sign Up
+<img width="951" height="467" alt="Login and Sign Up" src="https://github.com/user-attachments/assets/89b63f4e-6295-4743-981a-f64da9cfff95" />
+
+### Dark & Light Mode
+<img width="959" height="435" alt="Dark Mode" src="https://github.com/user-attachments/assets/efc859c9-e942-4979-8fb2-63e9d6450907" />
+<img width="950" height="469" alt="Light Mode" src="https://github.com/user-attachments/assets/c3dca8ec-12b4-438c-a61f-5f37b0fa210e" />
+
+### Dashboard
+<img width="950" height="469" alt="Dashboard" src="https://github.com/user-attachments/assets/4fe89171-ec3c-4064-90f3-14c9af7aff0f" />
+
+### Accounts
+<img width="959" height="384" alt="Accounts" src="https://github.com/user-attachments/assets/6a2a5eb5-337d-4b16-afb4-65368fc4180e" />
+
+### Transactions
+<img width="959" height="373" alt="Transactions" src="https://github.com/user-attachments/assets/eac3a3bb-1eea-424d-a2f6-f199614970f8" />
+
+### Fixed Deposits
+<img width="955" height="430" alt="Fixed Deposits" src="https://github.com/user-attachments/assets/8ccfe7cc-57ac-411a-8d2c-194385ea31c6" />
+
+### Loans
+<img width="952" height="413" alt="Loans" src="https://github.com/user-attachments/assets/72076f91-6760-4ad5-acbe-ccef5b14b023" />
+
+### Inactivity Auto-Logout
+<img width="745" height="353" alt="Inactivity Timeout" src="https://github.com/user-attachments/assets/5a9da11f-f8da-45a3-9077-ce30872e1941" />
 
 ## Tech Stack
 
-* **Frontend:** HTML, CSS, JavaScript
+* **Frontend:** HTML, CSS, JavaScript, jsPDF, Lucide Icons
 * **Backend:** Node.js, Express
-* **Database:** Neon PostgreSQL
+* **Database:** Neon PostgreSQL (`pg`)
+* **Testing:** Node.js built-in test runner (`node:test`)
 * **Deployment:** Render
-* **Tools:** Git, GitHub, VS Code
-
-## Demo
-
-Live demo: https://atishminibank.onrender.com/
-
-## Screenshots
-The starting sign up/Login Page
-<img width="951" height="467" alt="image" src="https://github.com/user-attachments/assets/89b63f4e-6295-4743-981a-f64da9cfff95" />
-
-
-
-Toggling dark and light mode
-<img width="959" height="435" alt="image" src="https://github.com/user-attachments/assets/efc859c9-e942-4979-8fb2-63e9d6450907" />
-<img width="950" height="469" alt="image" src="https://github.com/user-attachments/assets/c3dca8ec-12b4-438c-a61f-5f37b0fa210e" />
-
-
-Dashboard--><img width="950" height="469" alt="image" src="https://github.com/user-attachments/assets/4fe89171-ec3c-4064-90f3-14c9af7aff0f" />
-
-Accounts--><img width="959" height="384" alt="image" src="https://github.com/user-attachments/assets/6a2a5eb5-337d-4b16-afb4-65368fc4180e" />
-
-
-Transactions--><img width="959" height="373" alt="image" src="https://github.com/user-attachments/assets/eac3a3bb-1eea-424d-a2f6-f199614970f8" />
-
-
-Fds--><img width="955" height="430" alt="image" src="https://github.com/user-attachments/assets/8ccfe7cc-57ac-411a-8d2c-194385ea31c6" />
-loans--->    <img width="952" height="413" alt="image" src="https://github.com/user-attachments/assets/72076f91-6760-4ad5-acbe-ccef5b14b023" />
-
-
-
-<img width="774" height="358" alt="image" src="https://github.com/user-attachments/assets/21af7ed5-073e-4392-aab1-a992167ce095" />
-
-
-
-
-
-inactivity--><img width="745" height="353" alt="image" src="https://github.com/user-attachments/assets/5a9da11f-f8da-45a3-9077-ce30872e1941" />
-
-
-and a lot more features just like an advanced bank website
-
-
 
 ## Project Structure
 
-```bash
-latestAdvancedBankWebsite/
+```text
+AtishMiniBank/
+├── migrations/
+│   ├── 001_acid_constraints_up.sql
+│   └── 001_acid_constraints_down.sql
 ├── public/
 │   ├── app.js
 │   ├── index.html
 │   └── style.css
-├── scripts/
+├── tests/
+│   └── banking.test.js
+├── db.js
 ├── server.js
 ├── package.json
 ├── package-lock.json
@@ -83,13 +77,13 @@ latestAdvancedBankWebsite/
 └── README.md
 ```
 
-## Setup Instructions
+## Setup & Local Development
 
 ### 1. Clone the repository
 
 ```bash
 git clone https://github.com/Atish0502/AtishMiniBank.git
-cd latestAdvancedBankWebsite
+cd AtishMiniBank
 ```
 
 ### 2. Install dependencies
@@ -100,84 +94,41 @@ npm install
 
 ### 3. Configure environment variables
 
-Create a `.env` file in the project root and add:
+Copy `.env.example` to `.env` and fill in your values:
 
 ```env
-DATABASE_URL=your_neon_postgresql_connection_string
+DATABASE_URL=postgresql://<username>:<password>@<host>/<database>?sslmode=require
+ADMIN_PASSWORD=your-strong-admin-password
 PORT=3000
-SESSION_SECRET=your_secret_key
 ```
 
-If your app uses additional variables, add them here as well.
-
-### 4. Run the app locally
+### 4. Start the server
 
 ```bash
-node server.js
+npm start
 ```
 
-Then open:
+Tables, indexes, and ACID constraints are initialized automatically and idempotently on startup. Open `http://localhost:3000`.
+
+### 5. Run automated tests
 
 ```bash
-http://localhost:3000
+npm test
 ```
 
-## Environment Variables
-
-* `DATABASE_URL` — Neon PostgreSQL connection string
-* `PORT` — server port
-* `SESSION_SECRET` — session/authentication secret
-
-## Core Workflow
-
-1. Admin logs in
-2. Create a user account
-3. Deposit funds
-4. Withdraw funds
-5. Transfer between accounts
-6. Check balance
-7. Review transactions
+Runs unit, integration, security, database-constraint, idempotency, and real concurrent (`Promise.all`) tests against PostgreSQL using isolated test users that are cleaned up automatically.
 
 ## Deployment on Render
 
-This project is ready for Render deployment.
-
-### Render settings
-
 * **Build Command:** `npm install`
-* **Start Command:** `node server.js`
-
-Make sure the Render service has the correct environment variables configured.
+* **Start Command:** `npm start`
+* **Environment Variables:** `DATABASE_URL`, `ADMIN_PASSWORD`
 
 ## Notes
 
-* `node_modules/` should not be committed to GitHub.
-* Keep your `.env` file private.
-* If you change database schema or indexes, update the table schema in db.js.
-
-## Troubleshooting
-
-### PostgreSQL unique constraint error
-
-If deployment fails because of a duplicate key or unique constraint error, check the existing records in the database and remove conflicting data.
-
-### App not updating on Render
-
-If GitHub is updated but the live site is not, check the Render deploy logs and confirm the latest commit deployed successfully.
-
-### Port issues
-
-If the server fails to start, ensure the app listens on `process.env.PORT` when available.
-
-## Future Improvements
-
-* Add proper user authentication
-* Add beneficiary management
-* Add account freeze / unfreeze controls
-* Add password reset and OTP flow
-* Add analytics and charts for spending
-* Add notifications for transactions
-* Improve audit logging
+* Never commit `.env` or database credentials.
+* To roll back the added constraints/indexes/idempotency table manually (without deleting user data):
+  `psql "$DATABASE_URL" -f migrations/001_acid_constraints_down.sql`
 
 ## Author
 
@@ -185,4 +136,4 @@ If the server fails to start, ensure the app listens on `process.env.PORT` when 
 
 ## License
 
-This project is for educational and demo purposes.
+For educational and portfolio/demo purposes.

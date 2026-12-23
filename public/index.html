@@ -7,8 +7,6 @@
   <!-- Google Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
-  <!-- Chart.js -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <!-- jsPDF & jsPDF-AutoTable -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.29/jspdf.plugin.autotable.min.js"></script>
@@ -16,9 +14,6 @@
   <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body>
-
-  <!-- Mock Device Notifications Drawer for OTPs / Alerts -->
-  <div id="mockNotificationsArea" class="mock-notification-tray"></div>
 
   <!-- Main App Layout Wrapper -->
   <div id="appLayout" class="app-layout">
@@ -54,11 +49,8 @@
         <button class="sb-item" data-target="profile" id="sb-profile">
           <span>👤 Profile</span>
         </button>
-        <button class="sb-item" data-target="beneficiaries" id="sb-beneficiaries">
-          <span>⭐ Beneficiaries</span>
-        </button>
         <button class="sb-item" data-target="fd-rd" id="sb-fd-rd">
-          <span>📈 FD & RD</span>
+          <span>📈 Fixed Deposits</span>
         </button>
         <button class="sb-item" data-target="loans" id="sb-loans">
           <span>🏛️ Loans</span>
@@ -233,34 +225,6 @@
               </div>
             </div>
 
-            <!-- Spending Card -->
-            <div class="glass-card net-worth-card" style="background: linear-gradient(135deg, rgba(239, 68, 68, 0.05) 0%, rgba(13, 20, 38, 0.4) 100%);">
-              <div class="card-icon-bg" style="color: var(--danger-red);">
-                <i data-lucide="trending-down"></i>
-              </div>
-              <div class="net-worth-content">
-                <span class="muted-label">MONTHLY EXPENSES</span>
-                <h1 id="dashMonthlySpending" style="color: var(--danger-red);">₹0.00</h1>
-                <div class="accounts-badge" style="background: rgba(239, 68, 68, 0.1); color: var(--danger-red);">
-                  Debits & Withdrawals
-                </div>
-              </div>
-            </div>
-
-            <!-- Income Card -->
-            <div class="glass-card net-worth-card" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.05) 0%, rgba(13, 20, 38, 0.4) 100%);">
-              <div class="card-icon-bg" style="color: var(--accent-emerald);">
-                <i data-lucide="trending-up"></i>
-              </div>
-              <div class="net-worth-content">
-                <span class="muted-label">MONTHLY EARNINGS</span>
-                <h1 id="dashMonthlyIncome" style="color: var(--accent-emerald);">₹0.00</h1>
-                <div class="accounts-badge" style="background: rgba(16, 185, 129, 0.1); color: var(--accent-emerald);">
-                  Deposits & Credits
-                </div>
-              </div>
-            </div>
-
             <!-- Quick Transfers Form -->
             <div class="glass-card dashboard-widget">
               <div class="widget-header">
@@ -273,12 +237,7 @@
                 </div>
                 <div class="input-group">
                   <label>Receiving Account Number</label>
-                  <div class="beneficiary-select-container">
-                    <input name="to" id="transferToInput" placeholder="Enter 6-digit account number" required />
-                    <button type="button" id="btnChooseBeneficiary" class="btn-icon" title="Choose from saved beneficiaries">
-                      <i data-lucide="contact"></i>
-                    </button>
-                  </div>
+                  <input name="to" id="transferToInput" placeholder="Enter 6-digit account number" required />
                 </div>
                 <div class="input-group">
                   <label>Amount (₹)</label>
@@ -349,21 +308,6 @@
                 <button type="submit" class="btn-primary">Confirm Cash Withdrawal</button>
               </form>
               <div class="result" id="atmResult"></div>
-            </div>
-
-            <!-- Financial Analytics Charts -->
-            <div class="glass-card chart-card" style="grid-column: span 2;">
-              <div class="widget-header">
-                <h4><i data-lucide="bar-chart-3"></i> Cash Flow & Financial Trends</h4>
-              </div>
-              <div style="display: grid; grid-template-columns: 1fr; gap: 20px; margin-top: 15px;" class="analytics-charts-container">
-                <div class="chart-container" style="height: 260px; position: relative;">
-                  <canvas id="financialChart"></canvas>
-                </div>
-                <div class="chart-container" style="height: 260px; position: relative;">
-                  <canvas id="spendingIncomeTrendChart"></canvas>
-                </div>
-              </div>
             </div>
 
             <!-- Recent Transactions Widget -->
@@ -452,57 +396,12 @@
           </div>
         </section>
 
-        <!-- Beneficiary directory -->
-        <section id="beneficiaries" class="panel hidden">
-          <div class="panel-header-row">
-            <div>
-              <h2>Saved Beneficiaries</h2>
-              <p class="muted">Store trusted accounts for fast, single-click wire transfers.</p>
-            </div>
-          </div>
-
-          <div class="beneficiary-layout">
-            <!-- Save Beneficiary Form -->
-            <div class="glass-card add-beneficiary-card">
-              <h4>Add New Recipient</h4>
-              <form id="addBeneficiaryForm">
-                <div class="input-group">
-                  <label>Beneficiary Name</label>
-                  <input name="name" placeholder="Enter recipient name" required />
-                </div>
-                <div class="input-group">
-                  <label>Atish Mini bank Account Number</label>
-                  <input name="accountNumber" type="number" placeholder="Enter 6-digit account number" required />
-                </div>
-                <div class="input-group">
-                  <label>Bank Name</label>
-                  <select name="bankName">
-                    <option value="MiniBank">Atish Mini bank (Internal)</option>
-                  </select>
-                </div>
-                <button type="submit" class="btn-primary">Save Recipient</button>
-              </form>
-              <div class="result" id="beneficiaryResult"></div>
-            </div>
-
-            <!-- Beneficiaries Grid -->
-            <div class="beneficiary-list-container">
-              <div class="glass-card">
-                <h4>Recipient Directory</h4>
-                <div id="beneficiariesGrid" class="beneficiaries-grid">
-                  <!-- JS populated -->
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- Fixed & Recurring Deposits panel -->
+        <!-- Fixed Deposits panel -->
         <section id="fd-rd" class="panel hidden">
           <div class="panel-header-row">
             <div>
-              <h2>Fixed & Recurring Deposits (FD & RD)</h2>
-              <p class="muted">Grow your wealth with locked-in rates and structured monthly savings.</p>
+              <h2>Fixed Deposits (FD)</h2>
+              <p class="muted">Grow your savings with locked-in quarterly-compounded interest rates.</p>
             </div>
           </div>
 
@@ -549,51 +448,10 @@
               <div id="fdCreateResult" class="result"></div>
             </div>
 
-            <!-- RD Simulation & Monthly Tracking -->
-            <div class="glass-card">
-              <div class="widget-header">
-                <h4><i data-lucide="layers"></i> Start Recurring Deposit (RD)</h4>
-              </div>
-              <form id="rdCreateForm" style="margin-top: 15px;">
-                <div class="input-group">
-                  <label>Funding Account</label>
-                  <select name="accountNumber" class="atm-acc-select" required id="rdFundingSelect"></select>
-                </div>
-                <div class="input-group">
-                  <label>Monthly Contribution Amount (₹)</label>
-                  <input type="number" name="monthlyDeposit" id="rdAmountInput" step="0.01" placeholder="Minimum ₹50" required min="50" value="100" />
-                </div>
-                <div class="input-group">
-                  <label>Duration / Tenure</label>
-                  <select name="durationMonths" id="rdDurationSelect" required>
-                    <option value="6" data-rate="6.0">6 Months @ 6.0% p.a.</option>
-                    <option value="12" data-rate="6.5" selected>12 Months @ 6.5% p.a.</option>
-                    <option value="24" data-rate="7.0">24 Months @ 7.0% p.a.</option>
-                  </select>
-                </div>
-                <div class="calculator-preview-box" style="margin-bottom: 15px; padding: 12px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid var(--glass-border); font-size: 13px;">
-                  <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                    <span>Interest Rate:</span>
-                    <strong style="color: var(--accent-teal);" id="rdPreviewRate">6.50% p.a.</strong>
-                  </div>
-                  <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                    <span>Total Principal Invested:</span>
-                    <strong id="rdPreviewPrincipal">₹1,200.00</strong>
-                  </div>
-                  <div style="display:flex; justify-content:space-between;">
-                    <span>Estimated Maturity:</span>
-                    <strong style="color: var(--accent-emerald);" id="rdPreviewMaturity">₹1,242.92</strong>
-                  </div>
-                </div>
-                <button type="submit" class="btn-primary-glow">Authorize RD Setup</button>
-              </form>
-              <div id="rdCreateResult" class="result"></div>
-            </div>
-
             <!-- Active Deposits Display Table -->
             <div class="glass-card" style="grid-column: span 2;">
               <div class="widget-header">
-                <h4><i data-lucide="award"></i> My Active Deposits (FDs & RDs)</h4>
+                <h4><i data-lucide="award"></i> My Fixed Deposits</h4>
               </div>
               <div class="admin-table-container">
                 <table class="admin-table">
@@ -601,10 +459,10 @@
                     <tr>
                       <th>Product</th>
                       <th>Account</th>
-                      <th>Locked/Monthly</th>
+                      <th>Principal</th>
                       <th>Rate</th>
-                      <th>Progress / Maturity</th>
-                      <th>Next Action / Status</th>
+                      <th>Maturity</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
                   <tbody id="myDepositsTableBody">
@@ -889,12 +747,7 @@
                   <label>Confirm Password</label>
                   <input name="confirmPassword" type="password" placeholder="••••••••" required />
                 </div>
-                <div class="input-group checkbox-group">
-                  <label class="checkbox-label">
-                    <input type="checkbox" name="otpEnabled" id="setSecurityOtp" />
-                    <span>Enable OTP for Transfers (> ₹1,000)</span>
-                  </label>
-                </div>
+                <div class="input-group checkbox-group"></div>
                 <button type="submit" class="btn-primary">Change Password</button>
               </form>
               <div class="result" id="setSecurityResult"></div>
@@ -990,7 +843,6 @@
             <button type="button" class="atm-tab-btn active" id="adminTabOps">Operations Control</button>
             <button type="button" class="atm-tab-btn" id="adminTabTxns">All Transactions</button>
             <button type="button" class="atm-tab-btn" id="adminTabScheduled">Scheduled Wires</button>
-            <button type="button" class="atm-tab-btn" id="adminTabRawDb">Raw Database Viewer</button>
           </div>
 
           <!-- Core Stat Metric Cards -->
@@ -1053,35 +905,6 @@
             </div>
           </div>
 
-          <!-- Raw Database Viewer Container -->
-          <div id="adminRawDbContainer" class="hidden">
-            <div class="glass-card" style="margin-top: 24px;">
-              <div class="widget-header-row" style="flex-wrap: wrap; gap: 14px;">
-                <h4><i data-lucide="database"></i> Raw Database Inspector</h4>
-                <div class="db-collection-tabs" style="display:flex; gap:8px; flex-wrap: wrap;">
-                  <button type="button" class="btn-secondary active-col-btn" style="padding: 6px 12px; font-size:12px;" data-col="users">Users</button>
-                  <button type="button" class="btn-secondary" style="padding: 6px 12px; font-size:12px;" data-col="accounts">Accounts</button>
-                  <button type="button" class="btn-secondary" style="padding: 6px 12px; font-size:12px;" data-col="transactions">Transactions</button>
-                  <button type="button" class="btn-secondary" style="padding: 6px 12px; font-size:12px;" data-col="beneficiaries">Beneficiaries</button>
-                  <button type="button" class="btn-secondary" style="padding: 6px 12px; font-size:12px;" data-col="otps">OTPs</button>
-                  <button type="button" class="btn-secondary" style="padding: 6px 12px; font-size:12px;" data-col="notifications">Notifications</button>
-                  <button type="button" class="btn-secondary" style="padding: 6px 12px; font-size:12px;" data-col="auditLogs">Audit Logs</button>
-                  <button type="button" class="btn-secondary" style="padding: 6px 12px; font-size:12px;" data-col="scheduledTransfers">Scheduled Wires</button>
-                </div>
-              </div>
-              <div style="margin-top: 20px;">
-                <div class="raw-db-warning" style="display: none;">
-                  <div style="width: 50px; height: 50px; border-radius: 50%; background: rgba(255, 255, 255, 0.02); display: flex; align-items: center; justify-content: center; color: var(--text-muted); margin-bottom: 12px; margin-left: auto; margin-right: auto;">
-                    <i data-lucide="eye-off" style="width: 24px; height: 24px;"></i>
-                  </div>
-                  <h5 style="font-size: 15px; font-weight: 600; margin-bottom: 6px; color: var(--text-primary); text-align: center;">Raw Database Locked</h5>
-                  <p class="muted" style="font-size: 13px; max-width: 320px; margin: 0 auto; line-height: 1.4; color: var(--text-muted); text-align: center;">For security auditing, raw collection database viewing is only permitted in Light Theme mode.</p>
-                </div>
-                <pre class="raw-db-pre" style="background: rgba(2, 6, 16, 0.4); padding: 18px; border-radius: 12px; border: 1px solid var(--glass-border); overflow: auto; max-height: 520px; box-shadow: inset 0 4px 15px rgba(0,0,0,0.4);"><code id="rawDbJsonCode" class="json-code" style="color: var(--accent-teal); font-family: monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; text-align: left; display: block;">Loading collections...</code></pre>
-              </div>
-            </div>
-          </div>
-
           <!-- Admin Scheduled Transfers Container -->
           <div id="adminScheduledContainer" class="hidden">
             <div class="glass-card" style="margin-top: 24px;">
@@ -1115,7 +938,7 @@
         <!-- Admin Users Directory -->
         <section id="admin-users" class="panel hidden">
           <h2>👥 Bank Users Directory</h2>
-          <p class="muted">Manage all registered bank members, inspect passwords/hashes, see active portfolios, and perform administrative suspensions.</p>
+          <p class="muted">Manage registered bank members, inspect account portfolios, and perform administrative suspensions.</p>
 
           <div class="glass-card filter-card" style="margin-bottom: 20px;">
             <div class="filter-row">
@@ -1193,43 +1016,6 @@
         <button type="submit" class="btn-primary-glow">Authorize Sub-Account Setup</button>
       </form>
       <div id="newAccResult" class="result"></div>
-    </div>
-  </div>
-
-  <!-- High-value transaction OTP modal -->
-  <div id="otpModal" class="modal hidden">
-    <div class="modal-overlay"></div>
-    <div class="modal-wrapper glass-card">
-      <div class="modal-header">
-        <h3><i data-lucide="shield-check"></i> High-Value Transaction OTP</h3>
-      </div>
-      <div class="modal-body">
-        <p class="muted" id="otpModalInstruction">This operation exceeds the standard ₹1,000 threshold. Input the 6-digit authentication pin generated by your security device.</p>
-        <form id="otpVerifyForm">
-          <div class="input-group">
-            <input type="text" id="otpInputCode" maxlength="6" placeholder="000000" class="otp-input-field" required autocomplete="off" />
-          </div>
-          <button type="submit" class="btn-primary-glow">Confirm Verification Code</button>
-        </form>
-        <button type="button" id="btnCancelOtp" class="btn-text text-danger" style="margin-top: 15px; width: 100%;">Cancel Transaction</button>
-        <div id="otpModalResult" class="result error-text"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Beneficiary quick select modal -->
-  <div id="beneficiaryChooseModal" class="modal hidden">
-    <div class="modal-overlay" onclick="closeBeneficiaryChooseModal()"></div>
-    <div class="modal-wrapper glass-card">
-      <div class="modal-header">
-        <h3>Select Recipient</h3>
-        <button class="btn-close" onclick="closeBeneficiaryChooseModal()"><i data-lucide="x"></i></button>
-      </div>
-      <div class="modal-body">
-        <div id="beneficiaryChooseList" class="choose-beneficiary-list">
-          <!-- JS populated -->
-        </div>
-      </div>
     </div>
   </div>
 

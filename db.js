@@ -3,14 +3,12 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-// Parse NUMERIC (1700) and BIGINT (20) into JS numbers for API compatibility.
-// All balance arithmetic itself is performed inside PostgreSQL NUMERIC(15, 2)
-// so floating-point precision drift cannot occur on stored balances.
+// Parse NUMERIC (1700) and BIGINT (20) as JS numbers for API responses.
+// All balance math runs inside PostgreSQL NUMERIC(15, 2) to prevent float drift.
 types.setTypeParser(1700, (val) => parseFloat(val));
 types.setTypeParser(20, (val) => parseInt(val, 10));
 
 const connectionString = process.env.DATABASE_URL;
-
 if (!connectionString) {
   console.error('FATAL ERROR: DATABASE_URL is not set in environment variables.');
   process.exit(1);
@@ -26,27 +24,19 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000
 });
 
-// Transient PostgreSQL error codes safe to retry ONLY before commit
+// Retry only on transient concurrency errors, never after COMMIT starts
 const RETRYABLE_PG_CODES = new Set(['40001', '40P01']);
 
 async function query(text, params) {
   try {
     return await pool.query(text, params);
   } catch (err) {
-    // Log message and code only — never log params (may contain passwords, hashes, OTPs, or tokens)
     console.error('Database query error:', { code: err.code, message: err.message });
     throw err;
   }
 }
 
-/**
- * Execute a callback inside a single PostgreSQL transaction (BEGIN / COMMIT / ROLLBACK).
- * Retries only on transient serialization failure (40001) or deadlock (40P01),
- * never after a COMMIT attempt whose outcome is ambiguous.
- */
-async function withTransaction(fn, options = {}) {
-  const { isolationLevel = 'READ COMMITTED', maxRetries = 3 } = options;
-
+async function withTransaction(fn, { isolationLevel = 'READ COMMITTED', maxRetries = 3 } = {}) {
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     const client = await pool.connect();
     let committed = false;
@@ -61,19 +51,13 @@ async function withTransaction(fn, options = {}) {
       return result;
     } catch (err) {
       if (!committed) {
-        try {
-          await client.query('ROLLBACK');
-        } catch (rollbackErr) {
-          console.error('Transaction rollback error:', rollbackErr.message);
-        }
+        await client.query('ROLLBACK').catch((e) => {
+          console.error('Transaction rollback error:', e.message);
+        });
       }
-
       const canRetry = !commitAttempted && RETRYABLE_PG_CODES.has(err.code) && attempt < maxRetries;
-      if (!canRetry) {
-        throw err;
-      }
+      if (!canRetry) throw err;
 
-      // Small jittered backoff before retrying deadlocked/serialization-conflicted transaction
       const delayMs = 20 * attempt + crypto.randomInt(0, 30);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     } finally {
@@ -87,7 +71,7 @@ function generateId() {
 }
 
 async function initDb() {
-  console.log('Initializing PostgreSQL database tables...');
+  console.log('Initializing PostgreSQL tables...');
 
   await query(`
     CREATE TABLE IF NOT EXISTS users (
@@ -105,8 +89,6 @@ async function initDb() {
       "createdAt" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );
   `);
-  await query('CREATE INDEX IF NOT EXISTS idx_users_username ON users("username");');
-  await query('CREATE INDEX IF NOT EXISTS idx_users_email ON users("email");');
 
   await query(`
     CREATE TABLE IF NOT EXISTS accounts (
@@ -119,7 +101,6 @@ async function initDb() {
       "createdAt" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );
   `);
-  await query('CREATE INDEX IF NOT EXISTS idx_accounts_number ON accounts("accountNumber");');
 
   await query(`
     CREATE TABLE IF NOT EXISTS transactions (
@@ -134,30 +115,6 @@ async function initDb() {
       "status" VARCHAR(50) DEFAULT 'success',
       "performedBy" VARCHAR(255),
       "date" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
-  await query('CREATE INDEX IF NOT EXISTS idx_transactions_txn_id ON transactions("transactionId");');
-
-  await query(`
-    CREATE TABLE IF NOT EXISTS beneficiaries (
-      "_id" VARCHAR(24) PRIMARY KEY,
-      "userId" VARCHAR(24) REFERENCES users("_id") ON DELETE CASCADE,
-      "name" VARCHAR(255) NOT NULL,
-      "accountNumber" INTEGER NOT NULL,
-      "bankName" VARCHAR(255) DEFAULT 'MiniBank',
-      "addedDate" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
-
-  await query(`
-    CREATE TABLE IF NOT EXISTS otps (
-      "_id" VARCHAR(24) PRIMARY KEY,
-      "userId" VARCHAR(24) REFERENCES users("_id") ON DELETE CASCADE,
-      "code" VARCHAR(10) NOT NULL,
-      "action" VARCHAR(50) NOT NULL,
-      "actionData" JSONB,
-      "expiresAt" TIMESTAMP WITH TIME ZONE NOT NULL,
-      "verified" BOOLEAN DEFAULT FALSE
     );
   `);
 
@@ -200,23 +157,6 @@ async function initDb() {
   `);
 
   await query(`
-    CREATE TABLE IF NOT EXISTS "recurringDeposits" (
-      "_id" VARCHAR(24) PRIMARY KEY,
-      "userId" VARCHAR(24) REFERENCES users("_id") ON DELETE CASCADE,
-      "accountNumber" INTEGER NOT NULL,
-      "monthlyDeposit" NUMERIC(15, 2) NOT NULL,
-      "interestRate" NUMERIC(5, 2) NOT NULL,
-      "durationMonths" INTEGER NOT NULL,
-      "totalPaid" NUMERIC(15, 2) NOT NULL,
-      "monthsPaid" INTEGER DEFAULT 1,
-      "estimatedMaturity" NUMERIC(15, 2) NOT NULL,
-      "status" VARCHAR(50) DEFAULT 'active',
-      "createdAt" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-      "lastPaymentDate" TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
-
-  await query(`
     CREATE TABLE IF NOT EXISTS loans (
       "_id" VARCHAR(24) PRIMARY KEY,
       "userId" VARCHAR(24) REFERENCES users("_id") ON DELETE CASCADE,
@@ -250,25 +190,18 @@ async function initDb() {
       "failedAt" TIMESTAMP WITH TIME ZONE
     );
   `);
-  await query('CREATE INDEX IF NOT EXISTS idx_scheduled_transfers_date ON "scheduledTransfers"("scheduledDate");');
 
-  // Apply additive ACID constraints, idempotency table, and lookup indexes
-  const migrationPath = path.join(__dirname, 'migrations', '001_acid_constraints_up.sql');
-  const migrationSql = fs.readFileSync(migrationPath, 'utf8');
+  const migrationSql = fs.readFileSync(
+    path.join(__dirname, 'migrations', '001_acid_constraints_up.sql'),
+    'utf8'
+  );
   await query(migrationSql);
 
-  console.log('Database tables and ACID constraints initialized.');
+  console.log('Database tables and ACID constraints ready.');
 }
 
 async function closePool() {
   await pool.end();
 }
 
-module.exports = {
-  query,
-  withTransaction,
-  generateId,
-  initDb,
-  closePool,
-  pool
-};
+module.exports = { query, withTransaction, generateId, initDb, closePool, pool };

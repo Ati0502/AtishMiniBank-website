@@ -1,6 +1,6 @@
 -- Migration 001 (UP): ACID constraints, idempotency_keys table, and performance indexes
 -- Safe & additive: does not drop or modify existing user data.
--- Idempotent: safe to re-run.
+-- Idempotent: safe to re-run on both existing and fresh databases.
 
 CREATE TABLE IF NOT EXISTS idempotency_keys (
   "key" VARCHAR(128) NOT NULL,
@@ -18,18 +18,15 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
 CREATE INDEX IF NOT EXISTS idx_idempotency_created_at
   ON idempotency_keys("createdAt");
 
--- Helpful lookup indexes for banking queries & locks
+-- Helpful lookup indexes for active tables
 CREATE INDEX IF NOT EXISTS idx_users_token ON users("token") WHERE "token" IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_accounts_owner ON accounts("ownerId");
 CREATE INDEX IF NOT EXISTS idx_transactions_account_number ON transactions("accountNumber");
 CREATE INDEX IF NOT EXISTS idx_transactions_from_account ON transactions("fromAccount");
 CREATE INDEX IF NOT EXISTS idx_transactions_to_account ON transactions("toAccount");
 CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions("date" DESC);
-CREATE INDEX IF NOT EXISTS idx_beneficiaries_user ON beneficiaries("userId");
 CREATE INDEX IF NOT EXISTS idx_notifications_user_time ON notifications("userId", "timestamp" DESC);
-CREATE INDEX IF NOT EXISTS idx_otps_user_action ON otps("userId", "action");
 CREATE INDEX IF NOT EXISTS idx_fd_user ON "fixedDeposits"("userId");
-CREATE INDEX IF NOT EXISTS idx_rd_user ON "recurringDeposits"("userId");
 CREATE INDEX IF NOT EXISTS idx_loans_user ON loans("userId");
 CREATE INDEX IF NOT EXISTS idx_scheduled_status_date ON "scheduledTransfers"("status", "scheduledDate");
 
@@ -84,11 +81,6 @@ BEGIN
       );
   END IF;
 
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'uq_beneficiaries_user_account') THEN
-    ALTER TABLE beneficiaries ADD CONSTRAINT uq_beneficiaries_user_account
-      UNIQUE ("userId", "accountNumber");
-  END IF;
-
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_fd_positive') THEN
     ALTER TABLE "fixedDeposits" ADD CONSTRAINT chk_fd_positive
       CHECK ("principal" > 0 AND "durationMonths" > 0 AND "interestRate" >= 0 AND "maturityAmount" > 0);
@@ -97,16 +89,6 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_fd_status') THEN
     ALTER TABLE "fixedDeposits" ADD CONSTRAINT chk_fd_status
       CHECK ("status" IN ('active', 'matured', 'closed'));
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_rd_positive') THEN
-    ALTER TABLE "recurringDeposits" ADD CONSTRAINT chk_rd_positive
-      CHECK ("monthlyDeposit" > 0 AND "durationMonths" > 0 AND "interestRate" >= 0 AND "monthsPaid" >= 0 AND "totalPaid" >= 0);
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_rd_status') THEN
-    ALTER TABLE "recurringDeposits" ADD CONSTRAINT chk_rd_status
-      CHECK ("status" IN ('active', 'completed', 'closed'));
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_loans_positive') THEN
