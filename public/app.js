@@ -175,6 +175,8 @@ let currentUser = null;
 let isAdmin = false;
 let token = null;
 let transactionsCache = [];
+let cashFlowChart = null;
+let incomeExpenseChart = null;
 
 // Helper: Post JSON to server with Auth Token
 async function request(url, method = 'GET', data = null, extraHeaders = {}) {
@@ -244,6 +246,7 @@ function showPanel(panelId) {
     if (panelId === 'dashboard') {
       loadProfileData();
       loadTransactionsHistory();
+      loadDashboardCharts();
     } else if (panelId === 'accounts') {
       loadAccounts();
     } else if (panelId === 'transactions') {
@@ -692,6 +695,7 @@ qs('#depositForm')?.addEventListener('submit', async e => {
       resEl.textContent = data.message;
       showToast(`Deposited ₹${parseFloat(fd.amount).toFixed(2)} successfully.`, 'success');
       loadProfileData();
+      loadDashboardCharts();
       form.reset();
     }
   } catch (err) {
@@ -723,6 +727,7 @@ qs('#withdrawForm')?.addEventListener('submit', async e => {
       resEl.textContent = data.message;
       showToast(`Withdrew ₹${parseFloat(fd.amount).toFixed(2)} successfully.`, 'success');
       loadProfileData();
+      loadDashboardCharts();
       form.reset();
     }
   } catch (err) {
@@ -760,6 +765,7 @@ qs('#transferForm')?.addEventListener('submit', async e => {
       resEl.textContent = data.message;
       showToast(isScheduled ? 'Transfer scheduled successfully!' : `Transferred ₹${parseFloat(fd.amount).toFixed(2)} successfully.`, 'success');
       loadProfileData();
+      if (!isScheduled) loadDashboardCharts();
       form.reset();
       if (isScheduled) {
         qs('#chkScheduleTransfer').checked = false;
@@ -1213,6 +1219,72 @@ const doc = new jsPDFCtor();
     resEl.textContent = err.message || 'Error rendering statement.';
   }
 });
+
+// --- DASHBOARD ANALYTICS & CHARTS ---
+async function loadDashboardCharts() {
+  if (isAdmin || !token) return;
+  try {
+    const summary = await request('/analytics/summary');
+    if (!summary.success) return;
+
+    const spendEl = qs('#dashMonthlySpending');
+    const incEl = qs('#dashMonthlyIncome');
+    if (spendEl) spendEl.textContent = `₹${summary.totalSpending.toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
+    if (incEl) incEl.textContent = `₹${summary.totalIncome.toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
+
+    if (typeof Chart === 'undefined') return;
+    const { deposits, withdrawals, transfersOut, transfersIn } = summary.breakdown;
+
+    const flowCanvas = qs('#financialChart');
+    if (flowCanvas) {
+      if (cashFlowChart) cashFlowChart.destroy();
+      cashFlowChart = new Chart(flowCanvas, {
+        type: 'doughnut',
+        data: {
+          labels: ['Deposits', 'Withdrawals', 'Transfers Out', 'Transfers In'],
+          datasets: [{
+            data: [deposits, withdrawals, transfersOut, transfersIn],
+            backgroundColor: ['#10b981', '#ef4444', '#06b6d4', '#3b82f6'],
+            borderWidth: 2,
+            borderColor: '#060b19'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '65%',
+          plugins: { legend: { position: 'bottom', labels: { color: '#94a3b8' } } }
+        }
+      });
+    }
+
+    const trendCanvas = qs('#spendingIncomeTrendChart');
+    if (trendCanvas) {
+      if (incomeExpenseChart) incomeExpenseChart.destroy();
+      incomeExpenseChart = new Chart(trendCanvas, {
+        type: 'bar',
+        data: {
+          labels: ['This Month'],
+          datasets: [
+            { label: 'Earnings', data: [summary.totalIncome], backgroundColor: '#10b981', borderRadius: 6 },
+            { label: 'Expenses', data: [summary.totalSpending], backgroundColor: '#ef4444', borderRadius: 6 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { color: '#94a3b8' } } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: '#94a3b8' } },
+            y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } }
+          }
+        }
+      });
+    }
+  } catch (err) {
+    console.warn('Could not load dashboard charts:', err);
+  }
+}
 
 // --- SECURE CENTRAL ADMIN DASHBOARD ---
 async function loadAdminDashboard() {

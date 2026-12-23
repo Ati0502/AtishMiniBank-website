@@ -785,6 +785,75 @@ app.get('/transactions/monthly', authenticate, requireLogin, async (req, res) =>
   }
 });
 
+// Monthly income/spending summary and all-time breakdown for dashboard charts
+app.get('/analytics/summary', authenticate, requireLogin, requireUser, async (req, res) => {
+  try {
+    const accountsRes = await db.query('SELECT "accountNumber", balance, status FROM accounts WHERE "ownerId" = $1', [req.user._id]);
+    const accounts = accountsRes.rows;
+    const accNums = accounts.map((a) => a.accountNumber);
+
+    const breakdown = { deposits: 0, withdrawals: 0, transfersIn: 0, transfersOut: 0 };
+    if (accNums.length === 0) {
+      return res.json({ success: true, totalSpending: 0, totalIncome: 0, totalBalance: 0, breakdown });
+    }
+
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const txnsRes = await db.query(
+      `SELECT type, "fromAccount", "toAccount", amount, date
+       FROM transactions
+       WHERE ("accountNumber" = ANY($1::int[]) OR "fromAccount" = ANY($1::int[]) OR "toAccount" = ANY($1::int[]))
+         AND status = 'success'`,
+      [accNums]
+    );
+
+    const ownSet = new Set(accNums);
+    let totalSpending = 0;
+    let totalIncome = 0;
+
+    for (const t of txnsRes.rows) {
+      const thisMonth = new Date(t.date) >= startOfMonth;
+      if (t.type === 'deposit') {
+        breakdown.deposits += t.amount;
+        if (thisMonth) totalIncome += t.amount;
+      } else if (t.type === 'withdrawal') {
+        breakdown.withdrawals += t.amount;
+        if (thisMonth) totalSpending += t.amount;
+      } else if (t.type === 'transfer') {
+        const sentByMe = ownSet.has(t.fromAccount);
+        const receivedByMe = ownSet.has(t.toAccount);
+        // Transfers between a user's own accounts are net neutral for income/spending
+        if (sentByMe && !receivedByMe) {
+          breakdown.transfersOut += t.amount;
+          if (thisMonth) totalSpending += t.amount;
+        } else if (!sentByMe && receivedByMe) {
+          breakdown.transfersIn += t.amount;
+          if (thisMonth) totalIncome += t.amount;
+        }
+      }
+    }
+
+    const totalBalance = accounts
+      .filter((a) => a.status !== 'closed')
+      .reduce((sum, a) => sum + a.balance, 0);
+
+    return res.json({
+      success: true,
+      totalSpending: roundMoney(totalSpending),
+      totalIncome: roundMoney(totalIncome),
+      totalBalance: roundMoney(totalBalance),
+      breakdown: {
+        deposits: roundMoney(breakdown.deposits),
+        withdrawals: roundMoney(breakdown.withdrawals),
+        transfersIn: roundMoney(breakdown.transfersIn),
+        transfersOut: roundMoney(breakdown.transfersOut)
+      }
+    });
+  } catch (err) {
+    return handleError(res, err, 'Error loading analytics.');
+  }
+});
+
 // --- Notifications ---
 
 app.get('/notifications', authenticate, requireLogin, async (req, res) => {

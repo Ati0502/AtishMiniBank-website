@@ -16,7 +16,7 @@ A clean, ACID-compliant mini banking web application built with **Node.js**, **E
   * PostgreSQL-backed `Idempotency-Key` support to prevent duplicate financial operations on double-clicks or retries.
   * Database-level `CHECK` and `UNIQUE` constraints ensuring balances can never go negative and amounts stay valid.
   * `FOR UPDATE SKIP LOCKED` for worker-safe scheduled transfer execution.
-* **Additional Banking Features:** Fixed Deposits (FD), Loans with admin approval/rejection, Scheduled future transfers, Transaction history & search, On-demand PDF statements (jsPDF), Notifications, Dark/Light theme, and Responsive mobile UI.
+* **Additional Banking Features:** Analytics & Charts (Chart.js monthly earnings/expenses and cash flow breakdown), Fixed Deposits (FD), Loans with admin approval/rejection, Scheduled future transfers, Transaction history & search, On-demand PDF statements (jsPDF), Notifications, Dark/Light theme, and Responsive mobile UI.
 * **Admin Console:** View system stats, audit logs, transactions, scheduled wires, scoped user details, freeze/unfreeze accounts, suspend/activate users, and review loan applications.
 
 ## Screenshots
@@ -48,7 +48,7 @@ A clean, ACID-compliant mini banking web application built with **Node.js**, **E
 
 ## Tech Stack
 
-* **Frontend:** HTML, CSS, JavaScript, jsPDF, Lucide Icons
+* **Frontend:** HTML, CSS, JavaScript, Chart.js, jsPDF, Lucide Icons
 * **Backend:** Node.js, Express
 * **Database:** Neon PostgreSQL (`pg`)
 * **Testing:** Node.js built-in test runner (`node:test`)

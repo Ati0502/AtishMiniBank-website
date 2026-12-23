@@ -336,10 +336,24 @@ describe('MiniBank Simplified ACID & Concurrency Suite', () => {
     const u = await signupTestUser('sec');
 
     // Removed endpoints must return 404
-    for (const removed of ['/beneficiaries', '/recurring-deposits', '/analytics/summary', '/admin/raw-db']) {
+    for (const removed of ['/beneficiaries', '/recurring-deposits', '/admin/raw-db']) {
       assert.equal((await api(removed, { token: removed.startsWith('/admin') ? adminToken : u.token })).status, 404, `${removed} should be 404`);
     }
     assert.equal((await api('/transfer/verify', { method: 'POST', token: u.token, body: { otpCode: '123456' } })).status, 404);
+
+    // Analytics summary accurately excludes self-transfers from income/spending
+    const a2 = (await api('/accounts', { method: 'POST', token: u.token, body: { type: 'Salary' } })).json.account.accountNumber;
+    createdAccountNumbers.push(a2);
+    await api('/deposit', { method: 'POST', token: u.token, body: { accountNumber: u.accountNumber, amount: 300 } });
+    await api('/withdraw', { method: 'POST', token: u.token, body: { accountNumber: u.accountNumber, amount: 80 } });
+    await api('/transfer/initiate', { method: 'POST', token: u.token, body: { from: u.accountNumber, to: a2, amount: 100 } });
+    const analytics = await api('/analytics/summary', { token: u.token });
+    assert.equal(analytics.status, 200);
+    assert.equal(analytics.json.totalIncome, 300);
+    assert.equal(analytics.json.totalSpending, 80);
+    assert.equal(analytics.json.totalBalance, 220);
+    assert.equal(analytics.json.breakdown.transfersOut, 0);
+    assert.equal(analytics.json.breakdown.transfersIn, 0);
 
     // Account closure rules & closed deposit rejection
     const acc2 = (await api('/accounts', { method: 'POST', token: u.token, body: { type: 'Current' } })).json.account.accountNumber;
